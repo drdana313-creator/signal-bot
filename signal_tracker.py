@@ -87,18 +87,15 @@ def add_signal(signal):
 
 def update_status(symbol, current_price):
     """
-    وضعیت سیگنال‌های باز یک جفت‌ارز را با قیمت فعلی به‌روز می‌کند.
-    خروجی: لیست سیگنال‌هایی که وضعیتشان تغییر کرده
+    به‌روزرسانی وضعیت سیگنال‌های باز.
+    رسیدن به TP1 به بعد = برد (Win) برای محاسبه وین‌ریت واقعی اسکالپ.
     """
     signals = _load()
     changed = []
     for s in signals:
-        if s.get("symbol") != symbol:
-            continue
-        if s.get("status") != "open":
+        if s.get("symbol") != symbol or s.get("status") != "open":
             continue
         side = s["side"]
-        entry = s["entry"]
         sl = s["sl"]
         tp1, tp2, tp3 = s["tp1"], s["tp2"], s["tp3"]
 
@@ -115,11 +112,13 @@ def update_status(symbol, current_price):
                 changed.append(s)
             elif current_price >= tp2:
                 s["status"] = "tp2"
+                s["result"] = "win"
                 changed.append(s)
             elif current_price >= tp1:
                 s["status"] = "tp1"
+                s["result"] = "win"
                 changed.append(s)
-        else:  # SHORT
+        else:
             if current_price >= sl:
                 s["status"] = "sl"
                 s["result"] = "loss"
@@ -132,9 +131,11 @@ def update_status(symbol, current_price):
                 changed.append(s)
             elif current_price <= tp2:
                 s["status"] = "tp2"
+                s["result"] = "win"
                 changed.append(s)
             elif current_price <= tp1:
                 s["status"] = "tp1"
+                s["result"] = "win"
                 changed.append(s)
 
     if changed:
@@ -150,8 +151,8 @@ def get_stats(last_hours=24):
     recent = [s for s in signals if s.get("ts", 0) >= cutoff]
 
     total = len(recent)
-    wins = sum(1 for s in recent if s.get("result") == "win")
-    losses = sum(1 for s in recent if s.get("result") == "loss")
+    wins = sum(1 for s in recent if s.get("result") == "win" or s.get("status") in ("tp1","tp2","tp3"))
+    losses = sum(1 for s in recent if s.get("result") == "loss" or s.get("status") == "sl")
     open_count = sum(1 for s in recent if s.get("status") == "open")
     closed = wins + losses
     win_rate = (wins / closed * 100) if closed > 0 else 0

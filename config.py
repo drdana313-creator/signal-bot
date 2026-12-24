@@ -29,23 +29,20 @@ RSI_SHORT_PERIOD = 9  # برای تریگر 1m
 LEVERAGE_TABLE = [
     (90.0, 100.0, "SHORT", 35, "بالا"),
     (80.0, 90.0,  "SHORT", 25, "بالا"),
-    (70.0, 80.0,  "SHORT", 15, "متوسط"),
-    (30.0, 70.0,  None,    0,  None),     # بدون سیگنال
-    (15.0, 30.0,  "LONG",  15, "متوسط"),
-    (10.0, 15.0,  "LONG",  25, "بالا"),
     (0.0,  10.0,  "LONG",  35, "بالا"),
+    (10.0, 15.0,  "LONG",  25, "بالا"),
 ]
 
 # شرط صدور سیگنال: RSI باید > 80 یا < 15 باشد (خود 80 و 15 هم شامل)
-RSI_HIGH_THRESHOLD = 65.0
-RSI_LOW_THRESHOLD = 35.0
+RSI_HIGH_THRESHOLD = 80.0
+RSI_LOW_THRESHOLD = 15.0
 
 # ===== ATR و TP/SL =====
 ATR_PERIOD = 14
-SL_ATR_MULT = 1.0
-TP1_ATR_MULT = 1.5
-TP2_ATR_MULT = 2.5
-TP3_ATR_MULT = 4.0
+SL_ATR_MULT = 1.5
+TP1_ATR_MULT = 0.8
+TP2_ATR_MULT = 1.5
+TP3_ATR_MULT = 2.5
 
 # ===== فیلتر تأیید روند (1m) =====
 USE_TREND_FILTER = True
@@ -55,8 +52,8 @@ VOLUME_MULT = 1.0         # حجم باید > 1.2× میانگین باشد
 
 # ===== ضدتکرار =====
 MIN_TIME_BETWEEN_SIGNALS = 5 * 60
-MIN_RSI_DELTA = 5.0                  # حداقل 8 واحد RSI فاصله
-MIN_PRICE_CHANGE_PCT = 1.0           # حداقل 1% تغییر قیمت
+MIN_RSI_DELTA = 3.0                  # حداقل 8 واحد RSI فاصله
+MIN_PRICE_CHANGE_PCT = 0.5           # حداقل 1% تغییر قیمت
 
 # ===== حلقه و گزارش =====
 SCAN_INTERVAL = 30          # هر 30 ثانیه بازار چک شود

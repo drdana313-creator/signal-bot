@@ -148,45 +148,77 @@ def macd(closes, fast=12, slow=26, signal=9):
     return m, s, m - s
 
 
+def bbands(closes, period=20, num_std=2.0):
+    if len(closes) < period:
+        return None, None, None
+    window = closes[-period:]
+    mid = sum(window) / period
+    var = sum((x - mid) ** 2 for x in window) / period
+    std = var ** 0.5
+    return mid + num_std * std, mid, mid - num_std * std
+
+
 def analyze_symbol(symbol, rsi_tf, trigger_tf):
     """
-    تحلیل کامل یک جفت‌ارز.
-    خروجی: دیکشنری با کلیدهای:
-      price, rsi_15m, rsi_1m, rsi_1m_prev, atr_1m,
-      ema20_1m, volume_ok, macd_hist, macd_hist_prev
-    یا None در صورت خطا.
+    تحلیل دو مرحله‌ای با ترکیب ابزارها (Confluence):
+    1) RSI 15m >= 80 یا <= 15
+    2) چرخش RSI 15m یا کندل خلاف جهت در 15m
+    3) تأیید برگشت در 1m (RSI + کندل + MACD)
+    4) حجم بالای میانگین در 1m
     """
     try:
         k15 = get_klines(symbol, rsi_tf, limit=100)
-        k1 = get_klines(symbol, trigger_tf, limit=100)
-        if len(k15) < 20 or len(k1) < 30:
+        if len(k15) < 50:
             return None
+
         closes15 = [k["close"] for k in k15]
+        opens15 = [k["open"] for k in k15]
+        rsi15 = rsi(closes15, 14)
+        rsi15_prev = rsi(closes15[:-1], 14)
+        if rsi15 is None or rsi15_prev is None:
+            return None
+
+        if not (rsi15 >= 80.0 or rsi15 <= 15.0):
+            return None
+
+        k1 = get_klines(symbol, trigger_tf, limit=50)
+        if len(k1) < 30:
+            return None
+
         closes1 = [k["close"] for k in k1]
+        opens1 = [k["open"] for k in k1]
         highs1 = [k["high"] for k in k1]
         lows1 = [k["low"] for k in k1]
         vols1 = [k["volume"] for k in k1]
 
-        rsi15 = rsi(closes15, 14)
         rsi1_series = rsi_series(closes1, 9)
-        if rsi15 is None or len(rsi1_series) < 2:
+        if len(rsi1_series) < 2:
             return None
         rsi1 = rsi1_series[-1]
         rsi1_prev = rsi1_series[-2]
 
         atr1 = atr(highs1, lows1, closes1, 14)
+        if atr1 is None or atr1 <= 0:
+            return None
+
         ema20_1 = ema(closes1, 20)
         vol_ma = sum(vols1[-20:]) / 20
-        vol_ok = vols1[-1] > vol_ma * 1.2
+        vol_ok = vols1[-1] >= vol_ma * 1.0
 
-        m, s, hist = macd(closes1)
-        m_prev, s_prev, hist_prev = macd(closes1[:-1]) if len(closes1) > 40 else (None, None, None)
+        _, _, hist = macd(closes1)
+        _, _, hist_prev = macd(closes1[:-1])
 
-        price = closes1[-1]
+        bb_up, bb_mid, bb_low = bbands(closes15, 20, 2.0)
+
         return {
             "symbol": symbol,
-            "price": price,
+            "price": closes1[-1],
+            "open_1m": opens1[-1],
+            "close_1m": closes1[-1],
             "rsi_15m": rsi15,
+            "rsi_15m_prev": rsi15_prev,
+            "open_15m": opens15[-1],
+            "close_15m": closes15[-1],
             "rsi_1m": rsi1,
             "rsi_1m_prev": rsi1_prev,
             "atr_1m": atr1,
@@ -194,6 +226,29 @@ def analyze_symbol(symbol, rsi_tf, trigger_tf):
             "volume_ok": vol_ok,
             "macd_hist": hist,
             "macd_hist_prev": hist_prev,
+            "bb_upper": bb_up,
+            "bb_lower": bb_low,
         }
-    except Exception as e:
+    except Exception:
         return None
+
+
+def get_top_usdt_symbols(limit=300):
+    tickers = _get("/api/v3/ticker/24hr")
+    rows = []
+    for t in tickers:
+        sym = t.get("symbol", "")
+        if not sym.endswith("USDT"):
+            continue
+        if any(x in sym for x in ("UPUSDT", "DOWNUSDT", "BULLUSDT", "BEARUSDT")):
+            continue
+        if sym in ("USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "BUSDUSDT", "DAIUSDT"):
+            continue
+        try:
+            qv = float(t.get("quoteVolume", 0))
+        except Exception:
+            qv = 0
+        if qv > 0:
+            rows.append((qv, sym))
+    rows.sort(reverse=True)
+    return [s for _, s in rows[:limit]]

@@ -16,7 +16,7 @@ from config import (
     USE_TREND_FILTER, EMA_TREND_PERIOD, VOLUME_MULT,
     SCAN_INTERVAL, REPORT_INTERVAL,
     MAX_RETRIES, RETRY_DELAY,
-    EXTRA_SYMBOLS,
+    EXTRA_SYMBOLS, TOP_SYMBOLS_LIMIT,
     LOG_FILE, INSTAGRAM_HASHTAGS,
 )
 import binance_api as bapi
@@ -70,41 +70,44 @@ def pick_leverage(rsi):
 
 
 def trend_filter_ok(info, side):
+    """
+    موتور ترکیبی (Confluence) برای وین‌ریت بالا:
+    1) چرخش RSI 15m یا کندل خلاف جهت در 15m
+    2) تأیید برگشت در 1m (RSI + کندل یا MACD)
+    3) حجم بالای میانگین در 1m
+    """
     if not USE_TREND_FILTER:
         return True
+
+    rsi15 = info.get("rsi_15m")
+    rsi15_prev = info.get("rsi_15m_prev")
+    o15 = info.get("open_15m")
+    c15 = info.get("close_15m")
+
     rsi1 = info.get("rsi_1m")
     rsi1_prev = info.get("rsi_1m_prev")
-    macd_hist = info.get("macd_hist")
-    macd_hist_prev = info.get("macd_hist_prev")
-    ema20 = info.get("ema20_1m")
-    price = info.get("price")
-    vol_ok = info.get("volume_ok", False)
+    o1 = info.get("open_1m")
+    c1 = info.get("close_1m")
+    hist = info.get("macd_hist")
+    hist_prev = info.get("macd_hist_prev")
 
-    if rsi1 is None or rsi1_prev is None:
+    if None in (rsi15, rsi15_prev, rsi1, rsi1_prev):
+        return False
+
+    vol_ok = info.get("volume_ok", False)
+    if not vol_ok:
         return False
 
     if side == "SHORT":
-        if not (rsi1 < rsi1_prev):
-            return False
-        if macd_hist is not None and macd_hist_prev is not None:
-            if not (macd_hist < macd_hist_prev or macd_hist < 0):
-                return False
-        if ema20 is not None and price is not None:
-            if not (price < ema20):
-                return False
+        # RSI 15m باید از سقف برگشته باشد یا کندل 15m نزولی شود
+        turn_15 = (rsi15 < rsi15_prev) or (c15 < o15)
+        # در 1m هم RSI نزولی باشد و یا کندل نزولی / مکدی نزولی
+        turn_1 = (rsi1 < rsi1_prev) and ((c1 < o1) or (hist is not None and hist_prev is not None and hist < hist_prev))
+        return bool(turn_15 and turn_1)
     else:
-        if not (rsi1 > rsi1_prev):
-            return False
-        if macd_hist is not None and macd_hist_prev is not None:
-            if not (macd_hist > macd_hist_prev or macd_hist > 0):
-                return False
-        if ema20 is not None and price is not None:
-            if not (price > ema20):
-                return False
-
-    if not vol_ok:
-        return False
-    return True
+        turn_15 = (rsi15 > rsi15_prev) or (c15 > o15)
+        turn_1 = (rsi1 > rsi1_prev) and ((c1 > o1) or (hist is not None and hist_prev is not None and hist > hist_prev))
+        return bool(turn_15 and turn_1)
 
 
 def build_signal_text(sig, with_hashtags=False):
@@ -143,7 +146,7 @@ def process_symbol(symbol):
     if rsi15 is None:
         return
 
-    if not (rsi15 > RSI_HIGH_THRESHOLD or rsi15 < RSI_LOW_THRESHOLD):
+    if not (rsi15 >= RSI_HIGH_THRESHOLD or rsi15 <= RSI_LOW_THRESHOLD):
         return
 
     pick = pick_leverage(rsi15)
@@ -206,7 +209,7 @@ def get_symbols():
     if _symbols_cache and (now - _symbols_cache_ts < SYMBOLS_CACHE_TTL):
         return _symbols_cache
     try:
-        syms = bapi.get_all_usdt_symbols()
+        syms = bapi.get_top_usdt_symbols(limit=TOP_SYMBOLS_LIMIT)
         for extra in EXTRA_SYMBOLS:
             if extra not in syms:
                 syms.append(extra)
