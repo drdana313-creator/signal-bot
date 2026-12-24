@@ -10,7 +10,7 @@ CHANNEL_ID = os.environ.get("CHANNEL_ID", "-1004297271281")           # آیدی
 ADMIN_CHAT_ID = None                     # اگر خواستی گزارش به چت خصوصی هم برود، آیدی عددی بگذار
 
 # ===== بایننس =====
-BINANCE_BASE = "https://api.binance.com"
+BINANCE_BASE = "https://data-api.binance.vision"
 QUOTE_ASSET = "USDT"
 # جفت‌ارزهای خاص (طلا و ...). اگر خالی باشد، همه‌ی جفت‌های USDT رصد می‌شوند
 EXTRA_SYMBOLS = ["PAXGUSDT"]  # طلا (PAXG) روی بایننس
@@ -60,7 +60,7 @@ MIN_PRICE_CHANGE_PCT = 1.0           # حداقل 1% تغییر قیمت
 
 # ===== حلقه و گزارش =====
 SCAN_INTERVAL = 30          # هر 30 ثانیه بازار چک شود
-REPORT_INTERVAL = 6 * 3600  # هر 6 ساعت گزارش
+REPORT_INTERVAL = 5 * 3600  # هر 5 ساعت (قبل از پایان 6 ساعته اجرای گیت‌هاب)
 MAX_RETRIES = 3
 RETRY_DELAY = 5             # ثانیه
 
