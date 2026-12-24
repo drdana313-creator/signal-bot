@@ -1,0 +1,259 @@
+# -*- coding: utf-8 -*-
+"""
+ربات سیگنال MYCR77 — حلقه ۲۴ ساعته
+"""
+import time
+import traceback
+import requests
+from datetime import datetime
+
+from config import (
+    TELEGRAM_TOKEN, CHANNEL_ID, ADMIN_CHAT_ID,
+    RSI_TF, TRIGGER_TF,
+    RSI_HIGH_THRESHOLD, RSI_LOW_THRESHOLD,
+    LEVERAGE_TABLE,
+    ATR_PERIOD, SL_ATR_MULT, TP1_ATR_MULT, TP2_ATR_MULT, TP3_ATR_MULT,
+    USE_TREND_FILTER, EMA_TREND_PERIOD, VOLUME_MULT,
+    SCAN_INTERVAL, REPORT_INTERVAL,
+    MAX_RETRIES, RETRY_DELAY,
+    EXTRA_SYMBOLS,
+    LOG_FILE, INSTAGRAM_HASHTAGS,
+)
+import binance_api as bapi
+import signal_tracker as st
+import card_maker
+import report
+
+_last_report_ts = 0
+_symbols_cache = []
+_symbols_cache_ts = 0
+SYMBOLS_CACHE_TTL = 3600
+
+
+def log(msg):
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    line = f"[{ts}] {msg}"
+    print(line)
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+
+
+def send_photo(photo_path, caption):
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
+    for attempt in range(MAX_RETRIES):
+        try:
+            with open(photo_path, "rb") as f:
+                r = requests.post(url, data={
+                    "chat_id": CHANNEL_ID,
+                    "caption": caption,
+                    "parse_mode": "HTML",
+                }, files={"photo": f}, timeout=30)
+            if r.ok:
+                return True
+            log(f"sendPhoto failed: {r.status_code} {r.text[:200]}")
+        except Exception as e:
+            log(f"sendPhoto error: {e}")
+        time.sleep(RETRY_DELAY * (attempt + 1))
+    return False
+
+
+def pick_leverage(rsi):
+    for low, high, side, lev, risk in LEVERAGE_TABLE:
+        if side is None:
+            continue
+        if low <= rsi <= high:
+            return side, lev, risk
+    return None
+
+
+def trend_filter_ok(info, side):
+    if not USE_TREND_FILTER:
+        return True
+    rsi1 = info.get("rsi_1m")
+    rsi1_prev = info.get("rsi_1m_prev")
+    macd_hist = info.get("macd_hist")
+    macd_hist_prev = info.get("macd_hist_prev")
+    ema20 = info.get("ema20_1m")
+    price = info.get("price")
+    vol_ok = info.get("volume_ok", False)
+
+    if rsi1 is None or rsi1_prev is None:
+        return False
+
+    if side == "SHORT":
+        if not (rsi1 < rsi1_prev):
+            return False
+        if macd_hist is not None and macd_hist_prev is not None:
+            if not (macd_hist < macd_hist_prev or macd_hist < 0):
+                return False
+        if ema20 is not None and price is not None:
+            if not (price < ema20):
+                return False
+    else:
+        if not (rsi1 > rsi1_prev):
+            return False
+        if macd_hist is not None and macd_hist_prev is not None:
+            if not (macd_hist > macd_hist_prev or macd_hist > 0):
+                return False
+        if ema20 is not None and price is not None:
+            if not (price > ema20):
+                return False
+
+    if not vol_ok:
+        return False
+    return True
+
+
+def build_signal_text(sig, with_hashtags=False):
+    lines = []
+    emoji = "🟢" if sig["side"] == "LONG" else "🔴"
+    lines.append(f"#{sig['symbol']} - {sig['side']} {emoji}")
+    lines.append("")
+    lines.append(f"📍 قیمت فعلی: {sig['entry']:.6g}")
+    lines.append(f"📊 RSI فعلی: {sig['rsi']:.1f}")
+    lines.append("")
+    lines.append(f"🛑 حد ضرر: {sig['sl']:.6g}")
+    lines.append("")
+    lines.append(f"🎯 تارگت 1: {sig['tp1']:.6g}")
+    lines.append(f"🎯 تارگت 2: {sig['tp2']:.6g}")
+    lines.append(f"🎯 تارگت 3: {sig['tp3']:.6g}")
+    lines.append("")
+    lines.append(f"⚖️ اهرم: x{sig['leverage']}")
+    lines.append(f"💡 سطح ریسک: {sig['risk']}")
+    if with_hashtags:
+        lines.append("")
+        lines.append(INSTAGRAM_HASHTAGS)
+    return "\n".join("\u200f" + l if l else l for l in lines)
+
+
+def process_symbol(symbol):
+    info = bapi.analyze_symbol(symbol, RSI_TF, TRIGGER_TF)
+    if not info:
+        return
+
+    price = info["price"]
+    changed = st.update_status(symbol, price)
+    for s in changed:
+        log(f"status change: {s['symbol']} → {s['status']} ({s['result']})")
+
+    rsi15 = info["rsi_15m"]
+    if rsi15 is None:
+        return
+
+    if not (rsi15 > RSI_HIGH_THRESHOLD or rsi15 < RSI_LOW_THRESHOLD):
+        return
+
+    pick = pick_leverage(rsi15)
+    if not pick:
+        return
+    side, lev, risk = pick
+
+    if not trend_filter_ok(info, side):
+        return
+
+    if not st.can_emit(symbol, side, rsi15, price):
+        return
+
+    atr1 = info.get("atr_1m")
+    if atr1 is None or atr1 <= 0:
+        return
+    if side == "LONG":
+        sl = price - SL_ATR_MULT * atr1
+        tp1 = price + TP1_ATR_MULT * atr1
+        tp2 = price + TP2_ATR_MULT * atr1
+        tp3 = price + TP3_ATR_MULT * atr1
+    else:
+        sl = price + SL_ATR_MULT * atr1
+        tp1 = price - TP1_ATR_MULT * atr1
+        tp2 = price - TP2_ATR_MULT * atr1
+        tp3 = price - TP3_ATR_MULT * atr1
+
+    sig = {
+        "symbol": symbol,
+        "side": side,
+        "entry": price,
+        "sl": sl,
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "leverage": lev,
+        "rsi": rsi15,
+        "risk": risk,
+    }
+
+    try:
+        card_path = card_maker.make_card(sig)
+    except Exception as e:
+        log(f"card error {symbol}: {e}")
+        return
+
+    text = build_signal_text(sig, with_hashtags=False)
+    st.add_signal(sig)
+
+    ok = send_photo(card_path, text)
+    if ok:
+        log(f"signal sent: {symbol} {side} x{lev} rsi={rsi15:.1f}")
+    else:
+        log(f"signal send FAILED: {symbol} {side}")
+
+
+def get_symbols():
+    global _symbols_cache, _symbols_cache_ts
+    now = time.time()
+    if _symbols_cache and (now - _symbols_cache_ts < SYMBOLS_CACHE_TTL):
+        return _symbols_cache
+    try:
+        syms = bapi.get_all_usdt_symbols()
+        for extra in EXTRA_SYMBOLS:
+            if extra not in syms:
+                syms.append(extra)
+        _symbols_cache = syms
+        _symbols_cache_ts = now
+        log(f"symbols refreshed: {len(syms)}")
+    except Exception as e:
+        log(f"get_symbols error: {e}")
+    return _symbols_cache
+
+
+def main():
+    global _last_report_ts
+    log("=== MYCR77 Signal Bot started ===")
+    _last_report_ts = time.time()
+
+    while True:
+        try:
+            symbols = get_symbols()
+            if not symbols:
+                log("no symbols, retry later")
+                time.sleep(SCAN_INTERVAL)
+                continue
+
+            for sym in symbols:
+                try:
+                    process_symbol(sym)
+                except Exception as e:
+                    log(f"process {sym} error: {e}")
+                time.sleep(0.05)
+
+            if time.time() - _last_report_ts >= REPORT_INTERVAL:
+                try:
+                    report.send_report(6)
+                    log("report sent")
+                except Exception as e:
+                    log(f"report error: {e}")
+                _last_report_ts = time.time()
+
+        except KeyboardInterrupt:
+            log("stopped by user")
+            break
+        except Exception as e:
+            log(f"main loop error: {e}\n{traceback.format_exc()}")
+
+        time.sleep(SCAN_INTERVAL)
+
+
+if __name__ == "__main__":
+    main()

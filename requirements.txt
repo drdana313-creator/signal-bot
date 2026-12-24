@@ -1,0 +1,5 @@
+python-telegram-bot==22.8
+Pillow
+requests
+arabic-reshaper==3.1.0
+python-bidi==0.4.2
