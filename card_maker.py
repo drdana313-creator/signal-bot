@@ -23,9 +23,12 @@ CARD_W, CARD_H = 720, 720
 
 def fa(text):
     try:
-        return arabic_reshaper.reshape(text)[::-1]
+        return get_display(arabic_reshaper.reshape(text))
     except Exception:
-        return text
+        try:
+            return arabic_reshaper.reshape(text)[::-1]
+        except Exception:
+            return text
 
 
 def _font(size):
@@ -35,24 +38,47 @@ def _font(size):
         return ImageFont.load_default()
 
 
+def _is_raqm(font):
+    try:
+        return "RAQM" in str(getattr(font, "layout_engine", ""))
+    except Exception:
+        return False
+
+
 def _text_size(draw, text, font):
-    bbox = draw.textbbox((0, 0), text, font=font)
+    kwargs = {}
+    if _is_raqm(font):
+        kwargs["direction"] = "ltr"
+    try:
+        bbox = draw.textbbox((0, 0), text, font=font, **kwargs)
+    except Exception:
+        bbox = draw.textbbox((0, 0), text, font=font)
     return bbox[2] - bbox[0], bbox[3] - bbox[1]
+
+
+def _draw_text(draw, xy, text, font=None, fill=None):
+    kwargs = {}
+    if font is not None and _is_raqm(font):
+        kwargs["direction"] = "ltr"
+    try:
+        draw.text(xy, text, font=font, fill=fill, **kwargs)
+    except Exception:
+        draw.text(xy, text, font=font, fill=fill)
 
 
 def _draw_right(draw, text, x_right, y, font, fill):
     w, h = _text_size(draw, text, font)
-    draw.text((x_right - w, y), text, font=font, fill=fill)
+    _draw_text(draw, (x_right - w, y), text, font=font, fill=fill)
     return h
 
 
 def _draw_left(draw, text, x_left, y, font, fill):
-    draw.text((x_left, y), text, font=font, fill=fill)
+    _draw_text(draw, (x_left, y), text, font=font, fill=fill)
 
 
 def _draw_centered_at(draw, text, cx, y, font, fill):
     w, h = _text_size(draw, text, font)
-    draw.text((cx - w // 2, y), text, font=font, fill=fill)
+    _draw_text(draw, (cx - w // 2, y), text, font=font, fill=fill)
 
 
 def _rounded_rect(draw, xy, radius, outline, width=4, fill=None):
@@ -116,7 +142,7 @@ def make_card(signal):
     by = logo_y + logo_size + 20
     draw.rounded_rectangle([bx - 14, by - 5, bx + bw + 14, by + bh + 7],
                            radius=16, outline=accent, width=2)
-    draw.text((bx, by), brand, font=f_brand, fill=accent)
+    _draw_text(draw, (bx, by), brand, font=f_brand, fill=accent)
 
     # عنوان: #SYMBOL سفید، کلمه LONG/SHORT با رنگ accent و خطوط دو طرف accent
     f_title = _font(48)
@@ -130,14 +156,14 @@ def make_card(signal):
 
     title_glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
     tgd = ImageDraw.Draw(title_glow)
-    tgd.text((x_start, title_y), prefix, font=f_title, fill=neon + (120,))
-    tgd.text((x_start + w1, title_y), suffix, font=f_title, fill=accent + (180,))
+    _draw_text(tgd, (x_start, title_y), prefix, font=f_title, fill=neon + (120,))
+    _draw_text(tgd, (x_start + w1, title_y), suffix, font=f_title, fill=accent + (180,))
     title_glow = title_glow.filter(ImageFilter.GaussianBlur(8))
     img.alpha_composite(title_glow)
     draw = ImageDraw.Draw(img)
 
-    draw.text((x_start, title_y), prefix, font=f_title, fill=COLOR_WHITE)
-    draw.text((x_start + w1, title_y), suffix, font=f_title, fill=accent)
+    _draw_text(draw, (x_start, title_y), prefix, font=f_title, fill=COLOR_WHITE)
+    _draw_text(draw, (x_start + w1, title_y), suffix, font=f_title, fill=accent)
 
     line_y = title_y + 30
     draw.line([55, line_y, 145, line_y], fill=accent, width=3)
