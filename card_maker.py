@@ -23,7 +23,7 @@ CARD_W, CARD_H = 720, 720
 
 def fa(text):
     try:
-        return get_display(arabic_reshaper.reshape(text))
+        return arabic_reshaper.reshape(text)[::-1]
     except Exception:
         return text
 

@@ -381,16 +381,20 @@ def analyze_manual_symbol(raw_symbol, chat_id):
     trend_note = ""
     if ema50 is not None and ema200 is not None:
         trend_note = " | روند 15m: " + ("صعودی" if ema50 > ema200 else "نزولی")
-    truth = f"وضعیت واقعی: RSI 15m={rsi15:.1f} | RSI 1m={rsi1:.1f}{trend_note}"
+    trend_line = ""
+    if ema50 is not None and ema200 is not None:
+        trend_line = "\nروند 15m: " + ("صعودی" if ema50 > ema200 else "نزولی")
+    truth = f"وضعیت واقعی:\nRSI 15m: {rsi15:.1f}\nRSI 1m: {rsi1:.1f}{trend_line}"
     text = build_signal_text(sig, with_hashtags=False) + "\n\n" + truth + "\n\nبرای ارسال به کانال تایید کنید:"
-    res = _tg_send_photo(chat_id, card_path, text)
-    if res.get("ok") and res.get("result"):
-        msg_id = res["result"]["message_id"]
-        _pending_publish[msg_id] = {"path": card_path, "text": build_signal_text(sig, with_hashtags=False)}
-        markup = {"inline_keyboard": [[{"text": "✅ تایید و ارسال به کانال", "callback_data": f"pub:{msg_id}"}, {"text": "❌ لغو", "callback_data": f"cancel:{msg_id}"}]]}
-        requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
-                      data={"chat_id": chat_id, "message_id": msg_id, "reply_markup": json.dumps(markup)}, timeout=15)
-    else:
+
+    uid = str(int(time.time() * 1000))
+    _pending_publish[uid] = {"path": card_path, "text": build_signal_text(sig, with_hashtags=False)}
+    markup = {"inline_keyboard": [[
+        {"text": "✅ تایید و ارسال به کانال", "callback_data": f"pub:{uid}"},
+        {"text": "❌ لغو", "callback_data": f"cancel:{uid}"}
+    ]]}
+    res = _tg_send_photo(chat_id, card_path, text, reply_markup=markup)
+    if not (res.get("ok") and res.get("result")):
         _tg_send_message(chat_id, "خطا در ارسال پیش‌نمایش کارت.")
 
 def check_manual_commands():
