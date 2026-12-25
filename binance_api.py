@@ -203,7 +203,7 @@ def analyze_symbol(symbol, rsi_tf, trigger_tf):
 
         ema20_1 = ema(closes1, 20)
         vol_ma = sum(vols1[-20:]) / 20
-        vol_ok = vols1[-1] >= vol_ma * 1.0
+        vol_ok = vols1[-1] >= vol_ma * 0.8
 
         _, _, hist = macd(closes1)
         _, _, hist_prev = macd(closes1[:-1])

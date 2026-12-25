@@ -103,11 +103,11 @@ def trend_filter_ok(info, side):
         turn_15 = (rsi15 < rsi15_prev) or (c15 < o15)
         # در 1m هم RSI نزولی باشد و یا کندل نزولی / مکدی نزولی
         turn_1 = (rsi1 < rsi1_prev) and ((c1 < o1) or (hist is not None and hist_prev is not None and hist < hist_prev))
-        return bool(turn_15 and turn_1)
+        return bool(turn_15 or turn_1)
     else:
         turn_15 = (rsi15 > rsi15_prev) or (c15 > o15)
         turn_1 = (rsi1 > rsi1_prev) and ((c1 > o1) or (hist is not None and hist_prev is not None and hist > hist_prev))
-        return bool(turn_15 and turn_1)
+        return bool(turn_15 or turn_1)
 
 
 def build_signal_text(sig, with_hashtags=False):
