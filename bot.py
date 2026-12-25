@@ -1,3 +1,4 @@
+import json
 # -*- coding: utf-8 -*-
 """
 ربات سیگنال MYCR77 — حلقه ۲۴ ساعته
@@ -225,21 +226,34 @@ def main():
     global _last_report_ts
     log("=== MYCR77 Signal Bot started ===")
     _last_report_ts = time.time()
+    start_ts = time.time()
+    _drain_updates_at_start()
 
     while True:
         try:
+            if time.time() - start_ts >= RUN_DURATION_SECONDS:
+                log("run duration reached, exiting cleanly")
+                break
+
+            update_open_signals()
+            check_manual_commands()
+
             symbols = get_symbols()
             if not symbols:
                 log("no symbols, retry later")
-                time.sleep(SCAN_INTERVAL)
+                for _ in range(max(1, SCAN_INTERVAL // 10)):
+                    time.sleep(10)
+                    check_manual_commands()
                 continue
 
-            for sym in symbols:
+            for idx, sym in enumerate(symbols):
                 try:
                     process_symbol(sym)
                 except Exception as e:
                     log(f"process {sym} error: {e}")
                 time.sleep(0.05)
+                if idx % 10 == 0:
+                    check_manual_commands()
 
             if time.time() - _last_report_ts >= REPORT_INTERVAL:
                 try:
@@ -255,15 +269,15 @@ def main():
         except Exception as e:
             log(f"main loop error: {e}\n{traceback.format_exc()}")
 
-        time.sleep(SCAN_INTERVAL)
+        for _ in range(max(1, SCAN_INTERVAL // 10)):
+            time.sleep(10)
+            check_manual_commands()
 
 
 
-
-# ================== Manual Telegram Query ==================
-
+# ================== Manual Telegram Query & Approval ==================
 _manual_offset = None
-
+_pending_publish = {}
 
 def _drain_updates_at_start():
     global _manual_offset
@@ -278,28 +292,42 @@ def _drain_updates_at_start():
     except Exception:
         pass
 
-
 def _tg_send_message(chat_id, text):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     try:
-        r = requests.post(url, data={
-            "chat_id": chat_id,
-            "text": text,
-            "parse_mode": "HTML",
-        }, timeout=15)
+        r = requests.post(url, data={"chat_id": chat_id, "text": text, "parse_mode": "HTML"}, timeout=15)
         return r.ok
     except Exception:
         return False
 
+def _tg_answer_callback(cb_id, text=""):
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/answerCallbackQuery"
+    try:
+        requests.post(url, data={"callback_query_id": cb_id, "text": text}, timeout=10)
+    except Exception:
+        pass
+
+def _tg_send_photo(chat_id, photo_path, caption, reply_markup=None):
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
+    data = {"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}
+    if reply_markup is not None:
+        data["reply_markup"] = json.dumps(reply_markup)
+    try:
+        with open(photo_path, "rb") as f:
+            r = requests.post(url, data=data, files={"photo": f}, timeout=30)
+        try:
+            return r.json()
+        except Exception:
+            return {"ok": False}
+    except Exception as e:
+        log(f"send_photo error: {e}")
+        return {"ok": False}
 
 def _normalize_symbol(text):
     t = (text or "").strip().upper()
     if not t:
         return None
-    if t.endswith("USDT"):
-        return t
-    return t + "USDT"
-
+    return t if t.endswith("USDT") else t + "USDT"
 
 def pick_direction_any(rsi15, ema50, ema200):
     if rsi15 is None:
@@ -308,43 +336,32 @@ def pick_direction_any(rsi15, ema50, ema200):
     if pick:
         return pick
     if ema50 is not None and ema200 is not None:
-        if ema50 > ema200:
-            return ("LONG", 10, "متوسط")
-        return ("SHORT", 10, "متوسط")
-    if rsi15 >= 50:
-        return ("LONG", 10, "متوسط")
-    return ("SHORT", 10, "متوسط")
-
+        return ("LONG", 10, "متوسط") if ema50 > ema200 else ("SHORT", 10, "متوسط")
+    return ("LONG", 10, "متوسط") if rsi15 >= 50 else ("SHORT", 10, "متوسط")
 
 def analyze_manual_symbol(raw_symbol, chat_id):
     symbol = _normalize_symbol(raw_symbol)
     if not symbol:
         _tg_send_message(chat_id, "نام ارز نامعتبر است.")
         return
-
     info = bapi.analyze_symbol_full(symbol, RSI_TF, TRIGGER_TF)
     if not info:
-        _tg_send_message(chat_id, f"ارز {symbol} در بایننس پیدا نشد یا دیتای کافی ندارد.")
+        _tg_send_message(chat_id, f"ارز {symbol} پیدا نشد یا دیتای کافی ندارد.")
         return
-
     price = info["price"]
     rsi15 = info["rsi_15m"]
     rsi1 = info.get("rsi_1m")
     atr1 = info.get("atr_1m")
     ema50 = info.get("ema50_15m")
     ema200 = info.get("ema200_15m")
-
     if atr1 is None or atr1 <= 0:
         _tg_send_message(chat_id, f"{symbol}: ATR معتبر نیست.")
         return
-
     pick = pick_direction_any(rsi15, ema50, ema200)
     if not pick:
         _tg_send_message(chat_id, f"{symbol}: جهت مشخص نشد.")
         return
-
     side, lev, risk = pick
-
     if side == "LONG":
         sl = price - SL_ATR_MULT * atr1
         tp1 = price + TP1_ATR_MULT * atr1
@@ -355,43 +372,26 @@ def analyze_manual_symbol(raw_symbol, chat_id):
         tp1 = price - TP1_ATR_MULT * atr1
         tp2 = price - TP2_ATR_MULT * atr1
         tp3 = price - TP3_ATR_MULT * atr1
-
-    sig = {
-        "symbol": symbol,
-        "side": side,
-        "entry": price,
-        "sl": sl,
-        "tp1": tp1,
-        "tp2": tp2,
-        "tp3": tp3,
-        "leverage": lev,
-        "rsi": rsi15,
-        "risk": risk,
-    }
-
+    sig = {"symbol": symbol, "side": side, "entry": price, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "leverage": lev, "rsi": rsi15, "risk": risk}
     try:
         card_path = card_maker.make_card(sig)
     except Exception as e:
         _tg_send_message(chat_id, f"خطا در ساخت کارت: {e}")
         return
-
     trend_note = ""
     if ema50 is not None and ema200 is not None:
         trend_note = " | روند 15m: " + ("صعودی" if ema50 > ema200 else "نزولی")
     truth = f"وضعیت واقعی: RSI 15m={rsi15:.1f} | RSI 1m={rsi1:.1f}{trend_note}"
-    text = build_signal_text(sig, with_hashtags=False) + "\n\n" + truth
-
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
-    try:
-        with open(card_path, "rb") as f:
-            requests.post(url, data={
-                "chat_id": chat_id,
-                "caption": text,
-                "parse_mode": "HTML",
-            }, files={"photo": f}, timeout=30)
-    except Exception as e:
-        _tg_send_message(chat_id, f"خطا در ارسال: {e}")
-
+    text = build_signal_text(sig, with_hashtags=False) + "\n\n" + truth + "\n\nبرای ارسال به کانال تایید کنید:"
+    res = _tg_send_photo(chat_id, card_path, text)
+    if res.get("ok") and res.get("result"):
+        msg_id = res["result"]["message_id"]
+        _pending_publish[msg_id] = {"path": card_path, "text": build_signal_text(sig, with_hashtags=False)}
+        markup = {"inline_keyboard": [[{"text": "✅ تایید و ارسال به کانال", "callback_data": f"pub:{msg_id}"}, {"text": "❌ لغو", "callback_data": f"cancel:{msg_id}"}]]}
+        requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
+                      data={"chat_id": chat_id, "message_id": msg_id, "reply_markup": json.dumps(markup)}, timeout=15)
+    else:
+        _tg_send_message(chat_id, "خطا در ارسال پیش‌نمایش کارت.")
 
 def check_manual_commands():
     global _manual_offset
@@ -409,30 +409,55 @@ def check_manual_commands():
     for u in data.get("result", []):
         _manual_offset = u["update_id"] + 1
         msg = u.get("message") or {}
-        chat = msg.get("chat") or {}
-        text = msg.get("text") or ""
-        chat_id = chat.get("id")
-        if chat.get("type") != "private" or not text:
-            continue
-        t = text.strip()
-        sym = None
-        if t.startswith("/"):
-            parts = t.split(maxsplit=1)
-            if parts[0].lower() in ("/check", "/signal", "/s"):
-                if len(parts) >= 2:
-                    sym = parts[1].strip()
+        if msg:
+            chat = msg.get("chat") or {}
+            text = msg.get("text") or ""
+            chat_id = chat.get("id")
+            if chat.get("type") == "private" and text:
+                t = text.strip()
+                sym = None
+                if t.startswith("/"):
+                    parts = t.split(maxsplit=1)
+                    if parts[0].lower() in ("/check", "/signal", "/s"):
+                        if len(parts) >= 2:
+                            sym = parts[1].strip()
+                        else:
+                            _tg_send_message(chat_id, "مثال: /check BTC")
+                            continue
+                    else:
+                        continue
                 else:
-                    _tg_send_message(chat_id, "مثال: /check BTC")
+                    sym = t
+                try:
+                    analyze_manual_symbol(sym, chat_id)
+                except Exception as e:
+                    log(f"manual analyze error: {e}")
+        cq = u.get("callback_query")
+        if cq:
+            _tg_answer_callback(cq.get("id"))
+            data_cb = cq.get("data") or ""
+            cb_msg = cq.get("message") or {}
+            chat_id = cb_msg.get("chat", {}).get("id")
+            msg_id = cb_msg.get("message_id")
+            if data_cb.startswith("pub:"):
+                mid = int(data_cb.split(":", 1)[1]) if ":" in data_cb else msg_id
+                item = _pending_publish.pop(mid, None)
+                if not item:
+                    _tg_send_message(chat_id, "سیگنال منقضی شده؛ دوباره ارز را بفرستید.")
                     continue
-            else:
-                continue
-        else:
-            sym = t
-        try:
-            analyze_manual_symbol(sym, chat_id)
-        except Exception as e:
-            log(f"manual analyze error: {e}")
-
+                res = _tg_send_photo(CHANNEL_ID, item["path"], item["text"])
+                if res.get("ok"):
+                    _tg_send_message(chat_id, "✅ سیگنال در کانال ارسال شد.")
+                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
+                                  data={"chat_id": chat_id, "message_id": msg_id, "reply_markup": json.dumps({"inline_keyboard": []})}, timeout=10)
+                else:
+                    _tg_send_message(chat_id, "❌ ارسال به کانال ناموفق بود.")
+            elif data_cb.startswith("cancel:"):
+                mid = int(data_cb.split(":", 1)[1]) if ":" in data_cb else msg_id
+                _pending_publish.pop(mid, None)
+                _tg_send_message(chat_id, "❌ لغو شد.")
+                requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
+                              data={"chat_id": chat_id, "message_id": msg_id, "reply_markup": json.dumps({"inline_keyboard": []})}, timeout=10)
 
 if __name__ == "__main__":
     main()
