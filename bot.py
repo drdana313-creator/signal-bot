@@ -455,9 +455,11 @@ def check_manual_commands():
             elif data_cb.startswith("cancel:"):
                 mid = int(data_cb.split(":", 1)[1]) if ":" in data_cb else msg_id
                 _pending_publish.pop(mid, None)
-                _tg_send_message(chat_id, "❌ لغو شد.")
-                requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
-                              data={"chat_id": chat_id, "message_id": msg_id, "reply_markup": json.dumps({"inline_keyboard": []})}, timeout=10)
+                try:
+                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/deleteMessage",
+                                  data={"chat_id": chat_id, "message_id": mid}, timeout=10)
+                except Exception:
+                    pass
 
 if __name__ == "__main__":
     main()
