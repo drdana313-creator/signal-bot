@@ -258,5 +258,181 @@ def main():
         time.sleep(SCAN_INTERVAL)
 
 
+
+
+# ================== Manual Telegram Query ==================
+
+_manual_offset = None
+
+
+def _drain_updates_at_start():
+    global _manual_offset
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
+    try:
+        r = requests.get(url, params={"timeout": 0}, timeout=15)
+        data = r.json()
+        if data.get("ok"):
+            res = data.get("result", [])
+            if res:
+                _manual_offset = res[-1]["update_id"] + 1
+    except Exception:
+        pass
+
+
+def _tg_send_message(chat_id, text):
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+    try:
+        r = requests.post(url, data={
+            "chat_id": chat_id,
+            "text": text,
+            "parse_mode": "HTML",
+        }, timeout=15)
+        return r.ok
+    except Exception:
+        return False
+
+
+def _normalize_symbol(text):
+    t = (text or "").strip().upper()
+    if not t:
+        return None
+    if t.endswith("USDT"):
+        return t
+    return t + "USDT"
+
+
+def pick_direction_any(rsi15, ema50, ema200):
+    if rsi15 is None:
+        return None
+    pick = pick_leverage(rsi15)
+    if pick:
+        return pick
+    if ema50 is not None and ema200 is not None:
+        if ema50 > ema200:
+            return ("LONG", 10, "متوسط")
+        return ("SHORT", 10, "متوسط")
+    if rsi15 >= 50:
+        return ("LONG", 10, "متوسط")
+    return ("SHORT", 10, "متوسط")
+
+
+def analyze_manual_symbol(raw_symbol, chat_id):
+    symbol = _normalize_symbol(raw_symbol)
+    if not symbol:
+        _tg_send_message(chat_id, "نام ارز نامعتبر است.")
+        return
+
+    info = bapi.analyze_symbol_full(symbol, RSI_TF, TRIGGER_TF)
+    if not info:
+        _tg_send_message(chat_id, f"ارز {symbol} در بایننس پیدا نشد یا دیتای کافی ندارد.")
+        return
+
+    price = info["price"]
+    rsi15 = info["rsi_15m"]
+    rsi1 = info.get("rsi_1m")
+    atr1 = info.get("atr_1m")
+    ema50 = info.get("ema50_15m")
+    ema200 = info.get("ema200_15m")
+
+    if atr1 is None or atr1 <= 0:
+        _tg_send_message(chat_id, f"{symbol}: ATR معتبر نیست.")
+        return
+
+    pick = pick_direction_any(rsi15, ema50, ema200)
+    if not pick:
+        _tg_send_message(chat_id, f"{symbol}: جهت مشخص نشد.")
+        return
+
+    side, lev, risk = pick
+
+    if side == "LONG":
+        sl = price - SL_ATR_MULT * atr1
+        tp1 = price + TP1_ATR_MULT * atr1
+        tp2 = price + TP2_ATR_MULT * atr1
+        tp3 = price + TP3_ATR_MULT * atr1
+    else:
+        sl = price + SL_ATR_MULT * atr1
+        tp1 = price - TP1_ATR_MULT * atr1
+        tp2 = price - TP2_ATR_MULT * atr1
+        tp3 = price - TP3_ATR_MULT * atr1
+
+    sig = {
+        "symbol": symbol,
+        "side": side,
+        "entry": price,
+        "sl": sl,
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "leverage": lev,
+        "rsi": rsi15,
+        "risk": risk,
+    }
+
+    try:
+        card_path = card_maker.make_card(sig)
+    except Exception as e:
+        _tg_send_message(chat_id, f"خطا در ساخت کارت: {e}")
+        return
+
+    trend_note = ""
+    if ema50 is not None and ema200 is not None:
+        trend_note = " | روند 15m: " + ("صعودی" if ema50 > ema200 else "نزولی")
+    truth = f"وضعیت واقعی: RSI 15m={rsi15:.1f} | RSI 1m={rsi1:.1f}{trend_note}"
+    text = build_signal_text(sig, with_hashtags=False) + "\n\n" + truth
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
+    try:
+        with open(card_path, "rb") as f:
+            requests.post(url, data={
+                "chat_id": chat_id,
+                "caption": text,
+                "parse_mode": "HTML",
+            }, files={"photo": f}, timeout=30)
+    except Exception as e:
+        _tg_send_message(chat_id, f"خطا در ارسال: {e}")
+
+
+def check_manual_commands():
+    global _manual_offset
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
+    params = {"timeout": 0}
+    if _manual_offset is not None:
+        params["offset"] = _manual_offset
+    try:
+        r = requests.get(url, params=params, timeout=15)
+        data = r.json()
+    except Exception:
+        return
+    if not data.get("ok"):
+        return
+    for u in data.get("result", []):
+        _manual_offset = u["update_id"] + 1
+        msg = u.get("message") or {}
+        chat = msg.get("chat") or {}
+        text = msg.get("text") or ""
+        chat_id = chat.get("id")
+        if chat.get("type") != "private" or not text:
+            continue
+        t = text.strip()
+        sym = None
+        if t.startswith("/"):
+            parts = t.split(maxsplit=1)
+            if parts[0].lower() in ("/check", "/signal", "/s"):
+                if len(parts) >= 2:
+                    sym = parts[1].strip()
+                else:
+                    _tg_send_message(chat_id, "مثال: /check BTC")
+                    continue
+            else:
+                continue
+        else:
+            sym = t
+        try:
+            analyze_manual_symbol(sym, chat_id)
+        except Exception as e:
+            log(f"manual analyze error: {e}")
+
+
 if __name__ == "__main__":
     main()

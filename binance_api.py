@@ -254,3 +254,61 @@ def get_top_usdt_symbols(limit=300):
             rows.append((qv, sym))
     rows.sort(reverse=True)
     return [s for _, s in rows[:limit]]
+
+
+def analyze_symbol_full(symbol, rsi_tf, trigger_tf):
+    try:
+        k15 = get_klines(symbol, rsi_tf, limit=100)
+        if len(k15) < 50:
+            return None
+        closes15 = [k["close"] for k in k15]
+        opens15 = [k["open"] for k in k15]
+        rsi15 = rsi(closes15, 14)
+        rsi15_prev = rsi(closes15[:-1], 14)
+        if rsi15 is None:
+            return None
+        ema50_15 = ema(closes15, 50)
+        ema200_15 = ema(closes15, 200) if len(closes15) >= 200 else None
+
+        k1 = get_klines(symbol, trigger_tf, limit=50)
+        if len(k1) < 30:
+            return None
+        closes1 = [k["close"] for k in k1]
+        opens1 = [k["open"] for k in k1]
+        highs1 = [k["high"] for k in k1]
+        lows1 = [k["low"] for k in k1]
+        vols1 = [k["volume"] for k in k1]
+
+        rsi1_series = rsi_series(closes1, 9)
+        rsi1 = rsi1_series[-1] if rsi1_series else None
+        rsi1_prev = rsi1_series[-2] if len(rsi1_series) >= 2 else None
+        atr1 = atr(highs1, lows1, closes1, 14)
+        ema20_1 = ema(closes1, 20)
+        vol_ma = sum(vols1[-20:]) / 20
+        vol_ok = vols1[-1] >= vol_ma * 1.0
+        _, _, hist = macd(closes1)
+        _, _, hist_prev = macd(closes1[:-1]) if len(closes1) > 40 else (None, None, None)
+
+        return {
+            "symbol": symbol,
+            "price": closes1[-1],
+            "open_1m": opens1[-1],
+            "close_1m": closes1[-1],
+            "rsi_15m": rsi15,
+            "rsi_15m_prev": rsi15_prev,
+            "open_15m": opens15[-1],
+            "close_15m": closes15[-1],
+            "rsi_1m": rsi1,
+            "rsi_1m_prev": rsi1_prev,
+            "atr_1m": atr1,
+            "ema20_1m": ema20_1,
+            "volume_ok": vol_ok,
+            "macd_hist": hist,
+            "macd_hist_prev": hist_prev,
+            "bb_upper": None,
+            "bb_lower": None,
+            "ema50_15m": ema50_15,
+            "ema200_15m": ema200_15,
+        }
+    except Exception:
+        return None
