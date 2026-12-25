@@ -175,6 +175,8 @@ def analyze_symbol(symbol, rsi_tf, trigger_tf):
         opens15 = [k["open"] for k in k15]
         rsi15 = rsi(closes15, 14)
         rsi15_prev = rsi(closes15[:-1], 14)
+        ema50_15 = ema(closes15, 50)
+        ema200_15 = ema(closes15, 200) if len(closes15) >= 200 else None
         if rsi15 is None or rsi15_prev is None:
             return None
 
