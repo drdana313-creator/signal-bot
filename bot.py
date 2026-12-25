@@ -457,11 +457,12 @@ def check_manual_commands():
                 else:
                     _tg_send_message(chat_id, "❌ ارسال به کانال ناموفق بود.")
             elif data_cb.startswith("cancel:"):
-                mid = int(data_cb.split(":", 1)[1]) if ":" in data_cb else msg_id
-                _pending_publish.pop(mid, None)
+                mid = int(data_cb.split(":", 1)[1]) if ":" in data_cb else None
+                if mid is not None:
+                    _pending_publish.pop(mid, None)
                 try:
                     requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/deleteMessage",
-                                  data={"chat_id": chat_id, "message_id": mid}, timeout=10)
+                                  data={"chat_id": chat_id, "message_id": msg_id}, timeout=10)
                 except Exception:
                     pass
 
