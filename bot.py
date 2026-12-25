@@ -444,8 +444,8 @@ def check_manual_commands():
             chat_id = cb_msg.get("chat", {}).get("id")
             msg_id = cb_msg.get("message_id")
             if data_cb.startswith("pub:"):
-                mid = int(data_cb.split(":", 1)[1]) if ":" in data_cb else msg_id
-                item = _pending_publish.pop(mid, None)
+                uid = data_cb.split(":", 1)[1] if ":" in data_cb else str(msg_id)
+                item = _pending_publish.pop(uid, None)
                 if not item:
                     _tg_send_message(chat_id, "سیگنال منقضی شده؛ دوباره ارز را بفرستید.")
                     continue
@@ -457,9 +457,9 @@ def check_manual_commands():
                 else:
                     _tg_send_message(chat_id, "❌ ارسال به کانال ناموفق بود.")
             elif data_cb.startswith("cancel:"):
-                mid = int(data_cb.split(":", 1)[1]) if ":" in data_cb else None
-                if mid is not None:
-                    _pending_publish.pop(mid, None)
+                uid = data_cb.split(":", 1)[1] if ":" in data_cb else None
+                if uid is not None:
+                    _pending_publish.pop(uid, None)
                 try:
                     requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/deleteMessage",
                                   data={"chat_id": chat_id, "message_id": msg_id}, timeout=10)
