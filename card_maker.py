@@ -1,7 +1,4 @@
 # -*- coding: utf-8 -*-
-"""
-ساخت کارت نئونی سیگنال با Pillow (مطابق طرح تاییدشده عکس سوم)
-"""
 import os
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -9,14 +6,14 @@ import arabic_reshaper
 from bidi.algorithm import get_display
 from config import FONT_PATH, LOGO_PATH, OUTPUT_DIR
 
-COLOR_BG    = (5, 5, 5)
-COLOR_NEON  = (0, 255, 102)   # سبز نئون ثابت (قاب، هاله، پنل، اعداد ورود و تارگت)
-COLOR_RED   = (255, 43, 43)   # قرمز برای تاکید در SHORT
-COLOR_WHITE = (255, 255, 255)
-COLOR_GRAY  = (180, 180, 180)
-COLOR_SL    = (255, 77, 77)   # قرمز حد ضرر
-COLOR_GOLD  = (255, 179, 0)
-COLOR_PURPLE= (192, 132, 252)
+COLOR_BG     = (5, 5, 5)
+COLOR_NEON   = (0, 255, 102)
+COLOR_RED    = (255, 43, 43)
+COLOR_WHITE  = (255, 255, 255)
+COLOR_GRAY   = (180, 180, 180)
+COLOR_SL     = (255, 77, 77)
+COLOR_GOLD   = (255, 179, 0)
+COLOR_PURPLE = (192, 132, 252)
 
 CARD_W, CARD_H = 720, 720
 
@@ -33,52 +30,33 @@ def fa(text):
 
 def _font(size):
     try:
+        return ImageFont.truetype(
+            FONT_PATH, size, layout_engine=ImageFont.Layout.BASIC
+        )
+    except TypeError:
         return ImageFont.truetype(FONT_PATH, size)
     except Exception:
         return ImageFont.load_default()
 
 
-def _is_raqm(font):
-    try:
-        return "RAQM" in str(getattr(font, "layout_engine", ""))
-    except Exception:
-        return False
-
-
 def _text_size(draw, text, font):
-    kwargs = {}
-    if _is_raqm(font):
-        kwargs["direction"] = "ltr"
-    try:
-        bbox = draw.textbbox((0, 0), text, font=font, **kwargs)
-    except Exception:
-        bbox = draw.textbbox((0, 0), text, font=font)
+    bbox = draw.textbbox((0, 0), text, font=font)
     return bbox[2] - bbox[0], bbox[3] - bbox[1]
-
-
-def _draw_text(draw, xy, text, font=None, fill=None):
-    kwargs = {}
-    if font is not None and _is_raqm(font):
-        kwargs["direction"] = "ltr"
-    try:
-        draw.text(xy, text, font=font, fill=fill, **kwargs)
-    except Exception:
-        draw.text(xy, text, font=font, fill=fill)
 
 
 def _draw_right(draw, text, x_right, y, font, fill):
     w, h = _text_size(draw, text, font)
-    _draw_text(draw, (x_right - w, y), text, font=font, fill=fill)
+    draw.text((x_right - w, y), text, font=font, fill=fill)
     return h
 
 
 def _draw_left(draw, text, x_left, y, font, fill):
-    _draw_text(draw, (x_left, y), text, font=font, fill=fill)
+    draw.text((x_left, y), text, font=font, fill=fill)
 
 
 def _draw_centered_at(draw, text, cx, y, font, fill):
     w, h = _text_size(draw, text, font)
-    _draw_text(draw, (cx - w // 2, y), text, font=font, fill=fill)
+    draw.text((cx - w // 2, y), text, font=font, fill=fill)
 
 
 def _rounded_rect(draw, xy, radius, outline, width=4, fill=None):
@@ -89,15 +67,12 @@ def make_card(signal):
     side = signal["side"]
     is_long = side == "LONG"
 
-    # رنگ سبز قاب/پنل/اعداد همیشه ثابت است
     neon = COLOR_NEON
-    # رنگ تاکیدی: LONG سبز، SHORT قرمز
     accent = COLOR_NEON if is_long else COLOR_RED
 
     img = Image.new("RGBA", (CARD_W, CARD_H), COLOR_BG + (255,))
     draw = ImageDraw.Draw(img)
 
-    # هاله نئونی بالای کارت (همیشه سبز)
     glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     gd.ellipse([CARD_W // 2 - 270, -230, CARD_W // 2 + 270, 300], fill=neon + (80,))
@@ -105,10 +80,8 @@ def make_card(signal):
     img.alpha_composite(glow)
     draw = ImageDraw.Draw(img)
 
-    # قاب بیرونی (همیشه سبز)
     _rounded_rect(draw, (26, 26, CARD_W - 26, CARD_H - 26), 32, neon, width=4)
 
-    # لوگو (حلقه دور لوگو همیشه سبز)
     logo_size = 150
     logo_x = (CARD_W - logo_size) // 2
     logo_y = 60
@@ -124,7 +97,6 @@ def make_card(signal):
         draw.ellipse([logo_x, logo_y, logo_x + logo_size, logo_y + logo_size],
                      outline=neon, width=5)
 
-    # نوشته‌های کناری لوگو (در SHORT قرمز، در LONG سبز)
     f_side = _font(20)
     left_words = ["HIGH", "WIN", "RATE"]
     right_words = ["VIP", "PRO", "TRADER"]
@@ -134,7 +106,6 @@ def make_card(signal):
     for i, wtext in enumerate(right_words):
         _draw_left(draw, wtext, logo_x + logo_size + 20, y0 + i * 38, f_side, accent)
 
-    # برند تگ (در SHORT قرمز، در LONG سبز)
     f_brand = _font(18)
     brand = "MYCR77 SIGNALS  •  CRYPTO ALERTS"
     bw, bh = _text_size(draw, brand, f_brand)
@@ -142,9 +113,8 @@ def make_card(signal):
     by = logo_y + logo_size + 20
     draw.rounded_rectangle([bx - 14, by - 5, bx + bw + 14, by + bh + 7],
                            radius=16, outline=accent, width=2)
-    _draw_text(draw, (bx, by), brand, font=f_brand, fill=accent)
+    draw.text((bx, by), brand, font=f_brand, fill=accent)
 
-    # عنوان: #SYMBOL سفید، کلمه LONG/SHORT با رنگ accent و خطوط دو طرف accent
     f_title = _font(48)
     title_y = by + bh + 35
     prefix = f"#{signal['symbol']} - "
@@ -156,20 +126,19 @@ def make_card(signal):
 
     title_glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
     tgd = ImageDraw.Draw(title_glow)
-    _draw_text(tgd, (x_start, title_y), prefix, font=f_title, fill=neon + (120,))
-    _draw_text(tgd, (x_start + w1, title_y), suffix, font=f_title, fill=accent + (180,))
+    tgd.text((x_start, title_y), prefix, font=f_title, fill=neon + (120,))
+    tgd.text((x_start + w1, title_y), suffix, font=f_title, fill=accent + (180,))
     title_glow = title_glow.filter(ImageFilter.GaussianBlur(8))
     img.alpha_composite(title_glow)
     draw = ImageDraw.Draw(img)
 
-    _draw_text(draw, (x_start, title_y), prefix, font=f_title, fill=COLOR_WHITE)
-    _draw_text(draw, (x_start + w1, title_y), suffix, font=f_title, fill=accent)
+    draw.text((x_start, title_y), prefix, font=f_title, fill=COLOR_WHITE)
+    draw.text((x_start + w1, title_y), suffix, font=f_title, fill=accent)
 
     line_y = title_y + 30
     draw.line([55, line_y, 145, line_y], fill=accent, width=3)
     draw.line([CARD_W - 145, line_y, CARD_W - 55, line_y], fill=accent, width=3)
 
-    # پنل داخلی (قاب همیشه سبز)
     panel_x1, panel_y1 = 46, title_y + 72
     panel_x2, panel_y2 = CARD_W - 46, CARD_H - 46
     _rounded_rect(draw, (panel_x1, panel_y1, panel_x2, panel_y2), 24, neon, width=3)
@@ -177,7 +146,6 @@ def make_card(signal):
     f_label = _font(20)
     f_value = _font(30)
 
-    # ستون راست: نقطه ورود (سبز) و حد ضرر (قرمز)
     right_x = panel_x2 - 28
     col_r_y = panel_y1 + 22
 
@@ -188,7 +156,6 @@ def make_card(signal):
     row_rtb(fa("نقطه ورود:"), f"{signal['entry']:.6g}", col_r_y, neon)
     row_rtb(fa("حد ضرر:"), f"{signal['sl']:.6g}", col_r_y + 86, COLOR_SL)
 
-    # ستون چپ: تارگت‌ها (همیشه سبز)
     left_x = panel_x1 + 28
     col_l_y = panel_y1 + 22
 
@@ -203,7 +170,6 @@ def make_card(signal):
     mid_x = (panel_x1 + panel_x2) // 2
     draw.line([mid_x, panel_y1 + 14, mid_x, panel_y2 - 80], fill=neon, width=1)
 
-    # بخش پایین: اهرم (طلایی)، RSI (بنفش)، سطح ریسک (سبز)
     f_mini_l = _font(17)
     f_mini_v = _font(22)
     bottom_y = panel_y2 - 68
@@ -224,7 +190,6 @@ def make_card(signal):
     _draw_centered_at(draw, fa("سطح ریسک:"), sx, bottom_y, f_mini_l, COLOR_GRAY)
     _draw_centered_at(draw, fa(signal["risk"]), sx, bottom_y + 24, f_mini_v, neon)
 
-    # ذخیره
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     out_path = os.path.join(OUTPUT_DIR, f"{signal['symbol']}_{side}_{ts}.jpg")
