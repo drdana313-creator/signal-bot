@@ -113,7 +113,7 @@ def trend_filter_ok(info, side):
 def build_signal_text(sig, with_hashtags=False):
     lines = []
     emoji = "🟢" if sig["side"] == "LONG" else "🔴"
-    lines.append(f"#{sig['symbol']} - {sig['side']} {emoji}")
+    lines.append(f"\u200e#{sig['symbol']} - {sig['side']} {emoji}")
     lines.append("")
     lines.append(f"📍 قیمت فعلی: {sig['entry']:.6g}")
     lines.append(f"📊 RSI فعلی: {sig['rsi']:.1f}")
