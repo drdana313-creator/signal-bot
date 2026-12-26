@@ -48,15 +48,15 @@ TP2_ATR_MULT = 1.5
 TP3_ATR_MULT = 2.5
 
 # ===== فیلتر تأیید روند (1m) =====
-USE_TREND_FILTER = True
+USE_TREND_FILTER = False
 EMA_TREND_PERIOD = 20     # EMA 20 روی 1m
 VOLUME_MA_PERIOD = 20     # میانگین حجم 20 کندل
 VOLUME_MULT = 1.0         # حجم باید > 1.2× میانگین باشد
 
 # ===== ضدتکرار =====
-MIN_TIME_BETWEEN_SIGNALS = 5 * 60
-MIN_RSI_DELTA = 3.0                  # حداقل 8 واحد RSI فاصله
-MIN_PRICE_CHANGE_PCT = 0.5           # حداقل 1% تغییر قیمت
+MIN_TIME_BETWEEN_SIGNALS = 3 * 60
+MIN_RSI_DELTA = 2.0                  # حداقل 8 واحد RSI فاصله
+MIN_PRICE_CHANGE_PCT = 0.2           # حداقل 1% تغییر قیمت
 
 # ===== حلقه و گزارش =====
 SCAN_INTERVAL = 30          # هر 30 ثانیه بازار چک شود
