@@ -5,23 +5,24 @@
 import time
 import requests
 from config import BINANCE_BASE
+BINANCE_BASES = [BINANCE_BASE, "https://api.binance.com"]
 
 _session = requests.Session()
 _session.headers.update({"User-Agent": "MYCR77-SignalBot/1.0"})
 
 
-def _get(path, params=None, retries=3):
-    """درخواست GET با تلاش مجدد در صورت خطای شبکه."""
-    url = BINANCE_BASE + path
+def _get(path, params=None, retries=2):
     last_err = None
-    for attempt in range(retries):
-        try:
-            r = _session.get(url, params=params, timeout=10)
-            r.raise_for_status()
-            return r.json()
-        except Exception as e:
-            last_err = e
-            time.sleep(2 * (attempt + 1))
+    for base in BINANCE_BASES:
+        url = base + path
+        for attempt in range(retries):
+            try:
+                r = _session.get(url, params=params, timeout=8)
+                r.raise_for_status()
+                return r.json()
+            except Exception as e:
+                last_err = e
+                time.sleep(1 + attempt)
     raise last_err
 
 

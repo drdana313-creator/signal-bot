@@ -59,7 +59,7 @@ MIN_RSI_DELTA = 2.0                  # حداقل 8 واحد RSI فاصله
 MIN_PRICE_CHANGE_PCT = 0.2           # حداقل 1% تغییر قیمت
 
 # ===== حلقه و گزارش =====
-SCAN_INTERVAL = 30          # هر 30 ثانیه بازار چک شود
+SCAN_INTERVAL = 180          # هر 30 ثانیه بازار چک شود
 REPORT_INTERVAL = 5 * 3600  # هر 5 ساعت (قبل از پایان 6 ساعته اجرای گیت‌هاب)
 MAX_RETRIES = 3
 RETRY_DELAY = 5             # ثانیه
@@ -74,4 +74,4 @@ LOG_FILE = "bot.log"
 # ===== هشتگ‌های اینستاگرام =====
 INSTAGRAM_HASHTAGS = "#crypto #signals #bitcoin #trading #binance #forex #gold #mycr77"
 
-TOP_SYMBOLS_LIMIT = 500
+TOP_SYMBOLS_LIMIT = 200
