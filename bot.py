@@ -131,6 +131,8 @@ def build_signal_text(sig, with_hashtags=False):
     lines.append("")
     lines.append(f"⚖️ اهرم: x{sig['leverage']}")
     lines.append(f"💡 سطح ریسک: {sig['risk']}")
+    lines.append("")
+    lines.append('📣 کانال سیگنال: <a href="https://t.me/Mycr77_Signals">@Mycr77_Signals</a>')
     if with_hashtags:
         lines.append("")
         lines.append(INSTAGRAM_HASHTAGS)
