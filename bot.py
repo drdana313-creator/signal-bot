@@ -20,6 +20,7 @@ from config import (
     EXTRA_SYMBOLS, TOP_SYMBOLS_LIMIT,
     LOG_FILE, INSTAGRAM_HASHTAGS,
 )
+from config import RUN_DURATION_SECONDS
 import binance_api as bapi
 import signal_tracker as st
 import card_maker
