@@ -180,7 +180,7 @@ def analyze_symbol(symbol, rsi_tf, trigger_tf):
         if rsi15 is None or rsi15_prev is None:
             return None
 
-        if not (rsi15 >= 80.0 or rsi15 <= 15.0):
+        if not (rsi15 >= 70.0 or rsi15 <= 30.0):
             return None
 
         k1 = get_klines(symbol, trigger_tf, limit=50)
