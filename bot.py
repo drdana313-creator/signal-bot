@@ -126,6 +126,9 @@ def build_signal_text(sig, with_hashtags=False):
     lines.append(f"🎯 تارگت 2: {sig['tp2']:.6g}")
     lines.append(f"🎯 تارگت 3: {sig['tp3']:.6g}")
     lines.append("")
+    tv_url = f"https://www.tradingview.com/chart/?symbol=BINANCE:{sig['symbol']}"
+    lines.append(f'📈 <a href="{tv_url}">مشاهده چارت در تریدینگ‌ویو</a>')
+    lines.append("")
     lines.append(f"⚖️ اهرم: x{sig['leverage']}")
     lines.append(f"💡 سطح ریسک: {sig['risk']}")
     if with_hashtags:
