@@ -188,3 +188,12 @@ def format_report(last_hours=6):
             result = s.get("result") or "—"
             lines.append(f"{emoji} {s['symbol']} | {s['side']} | {status} | {result}")
     return "\n".join(lines)
+
+
+def get_open_symbols():
+    signals = _load()
+    syms = set()
+    for s in signals:
+        if s.get("status") == "open":
+            syms.add(s["symbol"])
+    return list(syms)

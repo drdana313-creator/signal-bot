@@ -205,6 +205,18 @@ def process_symbol(symbol):
         log(f"signal send FAILED: {symbol} {side}")
 
 
+def update_open_signals():
+    open_syms = st.get_open_symbols()
+    for sym in open_syms:
+        try:
+            p = bapi.get_price(sym)
+            changed = st.update_status(sym, p)
+            for item in changed:
+                log(f"status change: {item['symbol']} → {item['status']} ({item['result']})")
+        except Exception as e:
+            log(f"update open {sym} error: {e}")
+
+
 def get_symbols():
     global _symbols_cache, _symbols_cache_ts
     now = time.time()
