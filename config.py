@@ -77,3 +77,6 @@ INSTAGRAM_HASHTAGS = "#crypto #signals #bitcoin #trading #binance #forex #gold #
 TOP_SYMBOLS_LIMIT = 200
 
 RUN_DURATION_SECONDS = 5 * 3600 + 30 * 60
+
+GOLDEN_RSI_HIGH = 80.0
+GOLDEN_RSI_LOW = 15.0

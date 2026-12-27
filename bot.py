@@ -21,6 +21,7 @@ from config import (
     LOG_FILE, INSTAGRAM_HASHTAGS,
 )
 from config import RUN_DURATION_SECONDS
+from config import GOLDEN_RSI_HIGH, GOLDEN_RSI_LOW
 import binance_api as bapi
 import signal_tracker as st
 import card_maker
@@ -114,6 +115,9 @@ def trend_filter_ok(info, side):
 
 def build_signal_text(sig, with_hashtags=False):
     lines = []
+    if sig.get("golden"):
+        lines.append("⭐ سیگنال طلایی ⭐")
+        lines.append("")
     emoji = "🟢" if sig["side"] == "LONG" else "🔴"
     lines.append(f"\u200e#{sig['symbol']} - {sig['side']} {emoji}")
     lines.append("")
@@ -192,6 +196,7 @@ def process_symbol(symbol):
         "leverage": lev,
         "rsi": rsi15,
         "risk": risk,
+        "golden": bool(rsi15 is not None and (rsi15 >= GOLDEN_RSI_HIGH or rsi15 <= GOLDEN_RSI_LOW)),
     }
 
     try:
@@ -390,7 +395,7 @@ def analyze_manual_symbol(raw_symbol, chat_id):
         tp1 = price - TP1_ATR_MULT * atr1
         tp2 = price - TP2_ATR_MULT * atr1
         tp3 = price - TP3_ATR_MULT * atr1
-    sig = {"symbol": symbol, "side": side, "entry": price, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "leverage": lev, "rsi": rsi15, "risk": risk}
+    sig = {"symbol": symbol, "side": side, "entry": price, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "leverage": lev, "rsi": rsi15, "risk": risk, "golden": bool(rsi15 is not None and (rsi15 >= GOLDEN_RSI_HIGH or rsi15 <= GOLDEN_RSI_LOW))}
     try:
         card_path = card_maker.make_card(sig)
     except Exception as e:

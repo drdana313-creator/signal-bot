@@ -81,6 +81,14 @@ def make_card(signal):
     draw = ImageDraw.Draw(img)
 
     _rounded_rect(draw, (26, 26, CARD_W - 26, CARD_H - 26), 32, neon, width=4)
+    if signal.get("golden"):
+        f_gold = _font(20)
+        gold_label = "★ GOLD"
+        gw, gh = _text_size(draw, gold_label, f_gold)
+        gx = CARD_W - gw - 55
+        gy = 50
+        draw.rounded_rectangle([gx - 12, gy - 5, gx + gw + 12, gy + gh + 8], radius=14, outline=COLOR_GOLD, width=2)
+        draw.text((gx, gy), gold_label, font=f_gold, fill=COLOR_GOLD)
 
     logo_size = 150
     logo_x = (CARD_W - logo_size) // 2
