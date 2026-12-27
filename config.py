@@ -75,3 +75,5 @@ LOG_FILE = "bot.log"
 INSTAGRAM_HASHTAGS = "#crypto #signals #bitcoin #trading #binance #forex #gold #mycr77"
 
 TOP_SYMBOLS_LIMIT = 200
+
+RUN_DURATION_SECONDS = 5 * 3600 + 30 * 60
