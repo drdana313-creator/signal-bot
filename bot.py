@@ -250,7 +250,6 @@ def main():
     log("=== MYCR77 Signal Bot started ===")
     _last_report_ts = time.time()
     start_ts = time.time()
-    _drain_updates_at_start()
 
     while True:
         try:
@@ -302,33 +301,35 @@ def main():
 _manual_offset = None
 _pending_publish = {}
 
-def _drain_updates_at_start():
-    global _manual_offset
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
-    try:
-        r = requests.get(url, params={"timeout": 0}, timeout=15)
-        data = r.json()
-        if data.get("ok"):
-            res = data.get("result", [])
-            if res:
-                _manual_offset = res[-1]["update_id"] + 1
-    except Exception:
-        pass
+
+def _is_admin(user_id):
+    return bool(ADMIN_CHAT_ID) and str(user_id) == str(ADMIN_CHAT_ID)
+
 
 def _tg_send_message(chat_id, text):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     try:
-        r = requests.post(url, data={"chat_id": chat_id, "text": text, "parse_mode": "HTML"}, timeout=15)
+        r = requests.post(
+            url,
+            data={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
+            timeout=15
+        )
         return r.ok
     except Exception:
         return False
 
+
 def _tg_answer_callback(cb_id, text=""):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/answerCallbackQuery"
     try:
-        requests.post(url, data={"callback_query_id": cb_id, "text": text}, timeout=10)
+        requests.post(
+            url,
+            data={"callback_query_id": cb_id, "text": text},
+            timeout=10
+        )
     except Exception:
         pass
+
 
 def _tg_send_photo(chat_id, photo_path, caption, reply_markup=None):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
@@ -337,7 +338,9 @@ def _tg_send_photo(chat_id, photo_path, caption, reply_markup=None):
         data["reply_markup"] = json.dumps(reply_markup)
     try:
         with open(photo_path, "rb") as f:
-            r = requests.post(url, data=data, files={"photo": f}, timeout=30)
+            r = requests.post(
+                url, data=data, files={"photo": f}, timeout=30
+            )
         try:
             return r.json()
         except Exception:
@@ -346,11 +349,13 @@ def _tg_send_photo(chat_id, photo_path, caption, reply_markup=None):
         log(f"send_photo error: {e}")
         return {"ok": False}
 
+
 def _normalize_symbol(text):
     t = (text or "").strip().upper()
     if not t:
         return None
     return t if t.endswith("USDT") else t + "USDT"
+
 
 def pick_direction_any(rsi15, ema50, ema200):
     if rsi15 is None:
@@ -362,29 +367,36 @@ def pick_direction_any(rsi15, ema50, ema200):
         return ("LONG", 10, "متوسط") if ema50 > ema200 else ("SHORT", 10, "متوسط")
     return ("LONG", 10, "متوسط") if rsi15 >= 50 else ("SHORT", 10, "متوسط")
 
+
 def analyze_manual_symbol(raw_symbol, chat_id):
     symbol = _normalize_symbol(raw_symbol)
     if not symbol:
         _tg_send_message(chat_id, "نام ارز نامعتبر است.")
         return
+
     info = bapi.analyze_symbol_full(symbol, RSI_TF, TRIGGER_TF)
     if not info:
         _tg_send_message(chat_id, f"ارز {symbol} پیدا نشد یا دیتای کافی ندارد.")
         return
+
     price = info["price"]
     rsi15 = info["rsi_15m"]
     rsi1 = info.get("rsi_1m")
     atr1 = info.get("atr_1m")
     ema50 = info.get("ema50_15m")
     ema200 = info.get("ema200_15m")
+
     if atr1 is None or atr1 <= 0:
         _tg_send_message(chat_id, f"{symbol}: ATR معتبر نیست.")
         return
+
     pick = pick_direction_any(rsi15, ema50, ema200)
     if not pick:
         _tg_send_message(chat_id, f"{symbol}: جهت مشخص نشد.")
         return
+
     side, lev, risk = pick
+
     if side == "LONG":
         sl = price - SL_ATR_MULT * atr1
         tp1 = price + TP1_ATR_MULT * atr1
@@ -395,57 +407,111 @@ def analyze_manual_symbol(raw_symbol, chat_id):
         tp1 = price - TP1_ATR_MULT * atr1
         tp2 = price - TP2_ATR_MULT * atr1
         tp3 = price - TP3_ATR_MULT * atr1
-    sig = {"symbol": symbol, "side": side, "entry": price, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3, "leverage": lev, "rsi": rsi15, "risk": risk, "golden": bool(rsi15 is not None and (rsi15 >= GOLDEN_RSI_HIGH or rsi15 <= GOLDEN_RSI_LOW))}
+
+    sig = {
+        "symbol": symbol,
+        "side": side,
+        "entry": price,
+        "sl": sl,
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "leverage": lev,
+        "rsi": rsi15,
+        "risk": risk,
+        "golden": bool(
+            rsi15 is not None and
+            (rsi15 >= GOLDEN_RSI_HIGH or rsi15 <= GOLDEN_RSI_LOW)
+        )
+    }
+
     try:
         card_path = card_maker.make_card(sig)
     except Exception as e:
-        _tg_send_message(chat_id, f"خطا در ساخت کارت: {e}")
+        log(f"manual card error: {e}")
+        _tg_send_message(chat_id, "خطا در ساخت کارت سیگنال.")
         return
-    trend_note = ""
-    if ema50 is not None and ema200 is not None:
-        trend_note = " | روند 15m: " + ("صعودی" if ema50 > ema200 else "نزولی")
+
     trend_line = ""
     if ema50 is not None and ema200 is not None:
-        trend_line = "\nروند 15m: " + ("صعودی" if ema50 > ema200 else "نزولی")
-    truth = f"وضعیت واقعی:\nRSI 15m: {rsi15:.1f}\nRSI 1m: {rsi1:.1f}{trend_line}"
-    text = build_signal_text(sig, with_hashtags=False) + "\n\n" + truth + "\n\nبرای ارسال به کانال تایید کنید:"
+        trend_line = "\nروند 15m: " + (
+            "صعودی" if ema50 > ema200 else "نزولی"
+        )
+
+    rsi1_text = f"{rsi1:.1f}" if rsi1 is not None else "ناموجود"
+    truth = (
+        f"وضعیت واقعی:\nRSI 15m: {rsi15:.1f}"
+        f"\nRSI 1m: {rsi1_text}{trend_line}"
+    )
+    signal_text = build_signal_text(sig, with_hashtags=False)
+    text = signal_text + "\n\n" + truth + "\n\nبرای ارسال به کانال تایید کنید:"
 
     uid = str(int(time.time() * 1000))
-    _pending_publish[uid] = {"path": card_path, "text": build_signal_text(sig, with_hashtags=False)}
-    markup = {"inline_keyboard": [[
-        {"text": "✅ تایید و ارسال به کانال", "callback_data": f"pub:{uid}"},
-        {"text": "❌ لغو", "callback_data": f"cancel:{uid}"}
-    ]]}
+    _pending_publish[uid] = {
+        "path": card_path,
+        "text": signal_text,
+        "chat_id": str(chat_id)
+    }
+
+    markup = {
+        "inline_keyboard": [[
+            {
+                "text": "✅ تایید و ارسال به کانال",
+                "callback_data": f"pub:{uid}"
+            },
+            {
+                "text": "❌ لغو",
+                "callback_data": f"cancel:{uid}"
+            }
+        ]]
+    }
+
     res = _tg_send_photo(chat_id, card_path, text, reply_markup=markup)
     if not (res.get("ok") and res.get("result")):
+        _pending_publish.pop(uid, None)
         _tg_send_message(chat_id, "خطا در ارسال پیش‌نمایش کارت.")
+
 
 def check_manual_commands():
     global _manual_offset
+
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
     params = {"timeout": 0}
     if _manual_offset is not None:
         params["offset"] = _manual_offset
+
     try:
         r = requests.get(url, params=params, timeout=15)
         data = r.json()
-    except Exception:
+    except Exception as e:
+        log(f"manual updates error: {e}")
         return
+
     if not data.get("ok"):
         return
+
     for u in data.get("result", []):
         _manual_offset = u["update_id"] + 1
+
         msg = u.get("message") or {}
         if msg:
             chat = msg.get("chat") or {}
+            sender = msg.get("from") or {}
             text = msg.get("text") or ""
             chat_id = chat.get("id")
+            sender_id = sender.get("id")
+
             if chat.get("type") == "private" and text:
+                if not _is_admin(sender_id) or not _is_admin(chat_id):
+                    _tg_send_message(chat_id, "⛔ دسترسی این بخش فقط برای مدیر ربات است.")
+                    continue
+
                 t = text.strip()
                 sym = None
+
                 if t.startswith("/"):
                     parts = t.split(maxsplit=1)
-                    if parts[0].lower() in ("/check", "/signal", "/s"):
+                    if parts[0].split("@")[0].lower() in ("/check", "/signal", "/s"):
                         if len(parts) >= 2:
                             sym = parts[1].strip()
                         else:
@@ -455,39 +521,73 @@ def check_manual_commands():
                         continue
                 else:
                     sym = t
+
                 try:
                     analyze_manual_symbol(sym, chat_id)
                 except Exception as e:
                     log(f"manual analyze error: {e}")
+                    _tg_send_message(chat_id, "خطا در تحلیل دستی؛ دوباره تلاش کنید.")
+
         cq = u.get("callback_query")
         if cq:
-            _tg_answer_callback(cq.get("id"))
-            data_cb = cq.get("data") or ""
             cb_msg = cq.get("message") or {}
-            chat_id = cb_msg.get("chat", {}).get("id")
+            cb_chat = cb_msg.get("chat") or {}
+            chat_id = cb_chat.get("id")
             msg_id = cb_msg.get("message_id")
+            sender_id = (cq.get("from") or {}).get("id")
+            data_cb = cq.get("data") or ""
+
+            if not _is_admin(sender_id) or not _is_admin(chat_id):
+                _tg_answer_callback(cq.get("id"), "⛔ فقط مدیر اجازه دارد.")
+                continue
+
+            _tg_answer_callback(cq.get("id"))
+
             if data_cb.startswith("pub:"):
-                uid = data_cb.split(":", 1)[1] if ":" in data_cb else str(msg_id)
-                item = _pending_publish.pop(uid, None)
-                if not item:
+                uid = data_cb.split(":", 1)[1]
+                item = _pending_publish.get(uid)
+
+                if not item or item.get("chat_id") != str(chat_id):
                     _tg_send_message(chat_id, "سیگنال منقضی شده؛ دوباره ارز را بفرستید.")
                     continue
+
                 res = _tg_send_photo(CHANNEL_ID, item["path"], item["text"])
+
                 if res.get("ok"):
-                    _tg_send_message(chat_id, "✅ سیگنال در کانال ارسال شد.")
-                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
-                                  data={"chat_id": chat_id, "message_id": msg_id, "reply_markup": json.dumps({"inline_keyboard": []})}, timeout=10)
-                else:
-                    _tg_send_message(chat_id, "❌ ارسال به کانال ناموفق بود.")
-            elif data_cb.startswith("cancel:"):
-                uid = data_cb.split(":", 1)[1] if ":" in data_cb else None
-                if uid is not None:
                     _pending_publish.pop(uid, None)
+                    _tg_send_message(chat_id, "✅ سیگنال در کانال ارسال شد.")
+                    try:
+                        requests.post(
+                            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
+                            data={
+                                "chat_id": chat_id,
+                                "message_id": msg_id,
+                                "reply_markup": json.dumps({"inline_keyboard": []})
+                            },
+                            timeout=10
+                        )
+                    except Exception as e:
+                        log(f"edit keyboard error: {e}")
+                else:
+                    _tg_send_message(chat_id, "❌ ارسال به کانال ناموفق بود؛ دوباره تلاش کنید.")
+
+            elif data_cb.startswith("cancel:"):
+                uid = data_cb.split(":", 1)[1]
+                item = _pending_publish.get(uid)
+
+                if not item or item.get("chat_id") != str(chat_id):
+                    _tg_send_message(chat_id, "این پیش‌نمایش معتبر نیست یا منقضی شده است.")
+                    continue
+
+                _pending_publish.pop(uid, None)
                 try:
-                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/deleteMessage",
-                                  data={"chat_id": chat_id, "message_id": msg_id}, timeout=10)
-                except Exception:
-                    pass
+                    requests.post(
+                        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/deleteMessage",
+                        data={"chat_id": chat_id, "message_id": msg_id},
+                        timeout=10
+                    )
+                except Exception as e:
+                    log(f"delete preview error: {e}")
 
 if __name__ == "__main__":
     main()
