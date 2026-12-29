@@ -60,19 +60,23 @@ def build_iran_market_text():
 def build_top20_text():
     try:
         syms = bapi.get_top_usdt_symbols(20)
-        lines = ["💹 ۲۰ ارز اول مارکت (بر اساس حجم ۲۴ ساعته):", ""]
-        for s in syms:
+        lines = ["💹 ۲۰ ارز برتر بازار (حجم ۲۴ ساعته)", ""]
+        for i, s in enumerate(syms, 1):
             try:
                 k = bapi.get_klines(s, "15m", 100)
                 price = k[-1]["close"]
                 prev = k[0]["close"]
                 chg = (price - prev) / prev * 100 if prev else 0
                 rsi_v = bapi.rsi([x["close"] for x in k], 14)
-                arrow = "🟢" if chg >= 0 else "🔴"
+                arrow = "📈" if chg >= 0 else "📉"
                 rsi_str = f"{rsi_v:.0f}" if rsi_v is not None else "-"
-                lines.append(f"{arrow} {s} | {price:.6g} | {chg:+.2f}% | RSI:{rsi_str}")
+                lines.append(f"{i}. {s}")
+                lines.append(f"   💵 {price:.6g} | {arrow} {chg:+.2f}% | RSI {rsi_str}")
+                lines.append("")
             except Exception:
                 continue
         return "\n".join(lines)
     except Exception as e:
         return f"خطا در دریافت ۲۰ ارز برتر: {e}"
+
+
