@@ -59,7 +59,7 @@ MIN_PRICE_CHANGE_PCT = 0.5
 
 # ===== حلقه و گزارش =====
 SCAN_INTERVAL = 180
-REPORT_INTERVAL = 5 * 3600
+REPORT_INTERVAL = 4 * 3600  # هر 4 ساعت
 MAX_RETRIES = 3
 RETRY_DELAY = 5
 
@@ -82,3 +82,5 @@ GOLDEN_RSI_LOW = 15.0
 
 OPTIONAL_TREND_FILTER = False  # اگر True شود، EMA50>EMA200 روی 15m شرط می‌شود
 SHOW_QUALITY_SCORE = True
+
+DAILY_REPORT_HOUR_IR = 12  # ساعت 12 ظهر به وقت ایران برای گزارش 24 ساعته

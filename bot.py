@@ -20,7 +20,7 @@ from config import (
     EXTRA_SYMBOLS, TOP_SYMBOLS_LIMIT,
     LOG_FILE, INSTAGRAM_HASHTAGS,
 )
-from config import RUN_DURATION_SECONDS
+from config import RUN_DURATION_SECONDS, DAILY_REPORT_HOUR_IR
 from config import GOLDEN_RSI_HIGH, GOLDEN_RSI_LOW
 from config import OPTIONAL_TREND_FILTER, SHOW_QUALITY_SCORE
 import binance_api as bapi
@@ -247,6 +247,21 @@ def get_symbols():
     except Exception as e:
         log(f"get_symbols error: {e}")
     return _symbols_cache
+
+
+def maybe_daily_report():
+    """ارسال گزارش 24 ساعته هر روز ساعت 12 ظهر به وقت ایران (UTC+3:30)."""
+    try:
+        now_utc = time.gmtime()
+        ir_hour = (now_utc.tm_hour + 3) % 24 + (1 if now_utc.tm_min >= 30 else 0)
+        # ساده‌سازی: اگر ساعت ایران برابر 12 شد و امروز هنوز ارسال نشده
+        today_key = time.strftime("%Y-%m-%d", now_utc)
+        if ir_hour == DAILY_REPORT_HOUR_IR and _daily_report_day != today_key:
+            report.send_report(24)
+            log("daily 24h report sent")
+            globals()["_daily_report_day"] = today_key
+    except Exception as e:
+        log(f"daily report error: {e}")
 
 
 def main():
