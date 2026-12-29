@@ -14,13 +14,13 @@ TGJU_ITEMS = [
     ("price_cny", "یوآن چین"),
     ("price_try", "لیر ترکیه"),
     ("price_kwd", "دینار کویت"),
-    ("price_iqd", "دینار عراق"),
+    ("price_iqd", "دینار عراق (هر ۱۰۰۰)"),
     ("geram18", "طلای ۱۸ عیار (هر گرم)"),
     ("sekee", "سکه امامی"),
-    ("sec_bahar_azadi", "سکه بهار آزادی"),
-    ("sec_nim", "نیم سکه"),
-    ("sec_rob", "ربع سکه"),
-    ("sec_gerami", "سکه گرمی"),
+    ("sekee_bahar", "سکه بهار آزادی"),
+    ("sekke_nim", "نیم سکه"),
+    ("sekke_rob", "ربع سکه"),
+    ("sekke_gerami", "سکه گرمی"),
 ]
 
 
@@ -53,7 +53,7 @@ def build_iran_market_text():
         lines.append(f"{emoji} {label} : {_fmt(p)}")
     now = time.localtime(time.time() + 3 * 3600 + 1800)
     lines.append(f"⏰ ساعت : {time.strftime('%H:%M', now)}")
-    lines.append(f"📅 تاریخ : {time.strftime('%Y/%m/%d', now)}")
+    lines.append(f"📅 تاریخ : {time.strftime('%Y/%m/%d', now)} (میلادی)")
     return "\n".join(lines)
 
 
