@@ -22,6 +22,7 @@ from config import (
 )
 from config import RUN_DURATION_SECONDS
 from config import GOLDEN_RSI_HIGH, GOLDEN_RSI_LOW
+from config import OPTIONAL_TREND_FILTER, SHOW_QUALITY_SCORE
 import binance_api as bapi
 import signal_tracker as st
 import card_maker
@@ -117,6 +118,9 @@ def build_signal_text(sig, with_hashtags=False):
     lines = []
     if sig.get("golden"):
         lines.append("⭐ سیگنال طلایی ⭐")
+        lines.append("")
+    if SHOW_QUALITY_SCORE and sig.get("score") is not None:
+        lines.append(f"🏅 امتیاز کیفیت: {sig['score']} از 4")
         lines.append("")
     emoji = "🟢" if sig["side"] == "LONG" else "🔴"
     lines.append(f"\u200e#{sig['symbol']} - {sig['side']} {emoji}")
