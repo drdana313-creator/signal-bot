@@ -27,6 +27,7 @@ import binance_api as bapi
 import signal_tracker as st
 import card_maker
 import report
+import market_report
 
 _last_report_ts = 0
 _symbols_cache = []
@@ -298,10 +299,18 @@ def main():
 
             if time.time() - _last_report_ts >= REPORT_INTERVAL:
                 try:
-                    report.send_report(6)
+                    report.send_report(4)
                     log("report sent")
                 except Exception as e:
                     log(f"report error: {e}")
+                try:
+                    iran_text = market_report.build_iran_market_text()
+                    top20_text = market_report.build_top20_text()
+                    _tg_send_message(CHANNEL_ID, iran_text)
+                    _tg_send_message(CHANNEL_ID, top20_text)
+                    log("market report sent")
+                except Exception as e:
+                    log(f"market report error: {e}")
                 _last_report_ts = time.time()
 
         except KeyboardInterrupt:
