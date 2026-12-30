@@ -719,6 +719,22 @@ def check_manual_commands():
                     pass
 
 
+def update_open_signals():
+    """بررسی سیگنال‌های باز و به‌روزرسانی وضعیت TP/SL"""
+    try:
+        open_syms = st.get_open_symbols()
+    except Exception:
+        return
+    for sym in open_syms:
+        try:
+            price = bapi.get_price(sym)
+            changed = st.update_status(sym, price)
+            for item in changed:
+                log(f"status change: {item['symbol']} → {item['status']} ({item['result']})")
+        except Exception as e:
+            log(f"update open {sym} error: {e}")
+
+
 def main():
     global _last_report_ts
     log("=== MYCR77 Signal Bot started ===")
