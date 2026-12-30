@@ -516,3 +516,67 @@ def check_manual_commands():
 
 if __name__ == "__main__":
     main()
+
+def main():
+    global _last_report_ts
+    log("=== MYCR77 Signal Bot started ===")
+    _last_report_ts = time.time()
+    start_ts = time.time()
+    _drain_updates_at_start()
+
+    while True:
+        try:
+            if time.time() - start_ts >= RUN_DURATION_SECONDS:
+                log("run duration reached, exiting cleanly")
+                break
+
+            update_open_signals()
+            maybe_daily_report()
+            check_manual_commands()
+
+            symbols = get_symbols()
+            if not symbols:
+                log("no symbols, retry later")
+                for _ in range(max(1, SCAN_INTERVAL // 10)):
+                    time.sleep(10)
+                    check_manual_commands()
+                continue
+
+            for idx, sym in enumerate(symbols):
+                try:
+                    process_symbol(sym)
+                except Exception as e:
+                    log(f"process {sym} error: {e}")
+                time.sleep(0.05)
+                if idx % 10 == 0:
+                    check_manual_commands()
+
+            if time.time() - _last_report_ts >= REPORT_INTERVAL:
+                try:
+                    report.send_report(4)
+                    log("report sent")
+                except Exception as e:
+                    log(f"report error: {e}")
+                try:
+                    iran_text = market_report.build_iran_market_text()
+                    top20_text = market_report.build_top20_text()
+                    _tg_send_message(CHANNEL_ID, iran_text)
+                    _tg_send_message(CHANNEL_ID, top20_text)
+                    log("market report sent")
+                except Exception as e:
+                    log(f"market report error: {e}")
+                _last_report_ts = time.time()
+
+        except KeyboardInterrupt:
+            log("stopped by user")
+            break
+        except Exception as e:
+            log(f"main loop error: {e}\n{traceback.format_exc()}")
+
+        for _ in range(max(1, SCAN_INTERVAL // 10)):
+            time.sleep(10)
+            check_manual_commands()
+
+
+if __name__ == "__main__":
+    main()
