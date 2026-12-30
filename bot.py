@@ -514,9 +514,6 @@ def check_manual_commands():
                 except Exception as e:
                     log(f"delete preview error: {e}")
 
-if __name__ == "__main__":
-    main()
-
 def main():
     global _last_report_ts
     log("=== MYCR77 Signal Bot started ===")
