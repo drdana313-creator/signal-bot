@@ -150,34 +150,28 @@ def build_signal_text(sig, with_hashtags=False):
 
 
 def process_symbol(symbol):
-    """تشخیص سیگنال با استراتژی SMC."""
     try:
         res = smc_strategy.analyze_smc(symbol)
     except Exception:
         return
     if not res or not res.get("side"):
         return
-
     side = res["side"]
     price = res["price"]
     atr1 = res.get("atr") or 0
     if atr1 <= 0:
         return
-
     try:
         changed = st.update_status(symbol, price)
         for item in changed:
             log(f"status change: {item['symbol']} → {item['status']} ({item['result']})")
     except Exception:
         pass
-
     rsi_val = res.get("rsi") or 50.0
     if not st.can_emit(symbol, side, rsi_val, price):
         return
-
     pick = pick_leverage(rsi_val) or (side, 15, "بالا")
     _, lev, risk = pick
-
     if side == "LONG":
         sl = price - SL_ATR_MULT * atr1
         tp1 = price + TP1_ATR_MULT * atr1
@@ -188,31 +182,14 @@ def process_symbol(symbol):
         tp1 = price - TP1_ATR_MULT * atr1
         tp2 = price - TP2_ATR_MULT * atr1
         tp3 = price - TP3_ATR_MULT * atr1
-
     golden = bool(rsi_val >= GOLDEN_RSI_HIGH or rsi_val <= GOLDEN_RSI_LOW)
-    score = 0
-
-    sig = {
-        "symbol": symbol,
-        "side": side,
-        "entry": price,
-        "sl": sl,
-        "tp1": tp1,
-        "tp2": tp2,
-        "tp3": tp3,
-        "leverage": lev,
-        "rsi": rsi_val,
-        "risk": risk,
-        "golden": golden,
-        "score": score,
-    }
-
+    sig = {"symbol": symbol, "side": side, "entry": price, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
+           "leverage": lev, "rsi": rsi_val, "risk": risk, "golden": golden, "score": 0}
     try:
         card_path = card_maker.make_card(sig)
     except Exception as e:
         log(f"card error {symbol}: {e}")
         return
-
     text = build_signal_text(sig, with_hashtags=False)
     st.add_signal(sig)
     ok = send_photo(card_path, text)
@@ -513,288 +490,6 @@ def check_manual_commands():
                     )
                 except Exception as e:
                     log(f"delete preview error: {e}")
-
-def maybe_daily_report():
-    try:
-        now_utc = time.gmtime()
-        ir_hour = (now_utc.tm_hour + 3) % 24 + (1 if now_utc.tm_min >= 30 else 0)
-        today_key = time.strftime("%Y-%m-%d", now_utc)
-        if ir_hour == DAILY_REPORT_HOUR_IR and _daily_report_day != today_key:
-            report.send_report(24)
-            log("daily 24h report sent")
-            globals()["_daily_report_day"] = today_key
-    except Exception as e:
-        log(f"daily report error: {e}")
-
-
-_manual_offset = None
-_pending_publish = {}
-
-
-def _drain_updates_at_start():
-    global _manual_offset
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
-    try:
-        r = requests.get(url, params={"timeout": 0}, timeout=15)
-        data = r.json()
-        if data.get("ok"):
-            res = data.get("result", [])
-            if res:
-                _manual_offset = res[-1]["update_id"] + 1
-    except Exception:
-        pass
-
-
-def _tg_send_message(chat_id, text):
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-    try:
-        r = requests.post(url, data={"chat_id": chat_id, "text": text, "parse_mode": "HTML"}, timeout=15)
-        return r.ok
-    except Exception:
-        return False
-
-
-def _tg_answer_callback(cb_id, text=""):
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/answerCallbackQuery"
-    try:
-        requests.post(url, data={"callback_query_id": cb_id, "text": text}, timeout=10)
-    except Exception:
-        pass
-
-
-def _tg_send_photo(chat_id, photo_path, caption, reply_markup=None):
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
-    data = {"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"}
-    if reply_markup is not None:
-        data["reply_markup"] = json.dumps(reply_markup)
-    try:
-        with open(photo_path, "rb") as f:
-            r = requests.post(url, data=data, files={"photo": f}, timeout=30)
-        try:
-            return r.json()
-        except Exception:
-            return {"ok": False}
-    except Exception as e:
-        log(f"send_photo error: {e}")
-        return {"ok": False}
-
-
-def _normalize_symbol(text):
-    t = (text or "").strip().upper()
-    if not t:
-        return None
-    return t if t.endswith("USDT") else t + "USDT"
-
-
-def pick_direction_any(rsi15, ema50, ema200):
-    if rsi15 is None:
-        return None
-    pick = pick_leverage(rsi15)
-    if pick:
-        return pick
-    if ema50 is not None and ema200 is not None:
-        return ("LONG", 10, "متوسط") if ema50 > ema200 else ("SHORT", 10, "متوسط")
-    return ("LONG", 10, "متوسط") if rsi15 >= 50 else ("SHORT", 10, "متوسط")
-
-
-def analyze_manual_symbol(raw_symbol, chat_id):
-    symbol = _normalize_symbol(raw_symbol)
-    if not symbol:
-        _tg_send_message(chat_id, "نام ارز نامعتبر است.")
-        return
-    info = bapi.analyze_symbol_full(symbol, RSI_TF, TRIGGER_TF)
-    if not info:
-        _tg_send_message(chat_id, f"ارز {symbol} پیدا نشد یا دیتای کافی ندارد.")
-        return
-    price = info["price"]
-    rsi15 = info["rsi_15m"]
-    rsi1 = info.get("rsi_1m")
-    atr1 = info.get("atr_1m")
-    ema50 = info.get("ema50_15m")
-    ema200 = info.get("ema200_15m")
-    if atr1 is None or atr1 <= 0:
-        _tg_send_message(chat_id, f"{symbol}: ATR معتبر نیست.")
-        return
-    pick = pick_direction_any(rsi15, ema50, ema200)
-    if not pick:
-        _tg_send_message(chat_id, f"{symbol}: جهت مشخص نشد.")
-        return
-    side, lev, risk = pick
-    if side == "LONG":
-        sl = price - SL_ATR_MULT * atr1
-        tp1 = price + TP1_ATR_MULT * atr1
-        tp2 = price + TP2_ATR_MULT * atr1
-        tp3 = price + TP3_ATR_MULT * atr1
-    else:
-        sl = price + SL_ATR_MULT * atr1
-        tp1 = price - TP1_ATR_MULT * atr1
-        tp2 = price - TP2_ATR_MULT * atr1
-        tp3 = price - TP3_ATR_MULT * atr1
-    golden = bool(rsi15 is not None and (rsi15 >= GOLDEN_RSI_HIGH or rsi15 <= GOLDEN_RSI_LOW))
-    sig = {"symbol": symbol, "side": side, "entry": price, "sl": sl, "tp1": tp1, "tp2": tp2, "tp3": tp3,
-           "leverage": lev, "rsi": rsi15, "risk": risk, "golden": golden}
-    try:
-        card_path = card_maker.make_card(sig)
-    except Exception as e:
-        _tg_send_message(chat_id, f"خطا در ساخت کارت: {e}")
-        return
-    trend_note = ""
-    if ema50 is not None and ema200 is not None:
-        trend_note = " | روند 15m: " + ("صعودی" if ema50 > ema200 else "نزولی")
-    truth = f"وضعیت واقعی: RSI 15m={rsi15:.1f} | RSI 1m={rsi1:.1f}{trend_note}"
-    text = build_signal_text(sig, with_hashtags=False) + "\n\n" + truth + "\n\nبرای ارسال به کانال تایید کنید:"
-    uid = str(int(time.time() * 1000))
-    _pending_publish[uid] = {"path": card_path, "text": build_signal_text(sig, with_hashtags=False)}
-    markup = {"inline_keyboard": [[{"text": "✅ تایید و ارسال به کانال", "callback_data": f"pub:{uid}"}, {"text": "❌ لغو", "callback_data": f"cancel:{uid}"}]]}
-    res = _tg_send_photo(chat_id, card_path, text, reply_markup=markup)
-    if not (res.get("ok") and res.get("result")):
-        _tg_send_message(chat_id, "خطا در ارسال پیش‌نمایش کارت.")
-
-
-def check_manual_commands():
-    global _manual_offset
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
-    params = {"timeout": 0}
-    if _manual_offset is not None:
-        params["offset"] = _manual_offset
-    try:
-        r = requests.get(url, params=params, timeout=15)
-        data = r.json()
-    except Exception:
-        return
-    if not data.get("ok"):
-        return
-    for u in data.get("result", []):
-        _manual_offset = u["update_id"] + 1
-        msg = u.get("message") or {}
-        if msg:
-            chat = msg.get("chat") or {}
-            text = msg.get("text") or ""
-            chat_id = chat.get("id")
-            if chat.get("type") == "private" and text:
-                t = text.strip()
-                sym = None
-                if t.startswith("/"):
-                    parts = t.split(maxsplit=1)
-                    if parts[0].lower() in ("/check", "/signal", "/s"):
-                        if len(parts) >= 2:
-                            sym = parts[1].strip()
-                        else:
-                            _tg_send_message(chat_id, "مثال: /check BTC")
-                            continue
-                    else:
-                        continue
-                else:
-                    sym = t
-                try:
-                    analyze_manual_symbol(sym, chat_id)
-                except Exception as e:
-                    log(f"manual analyze error: {e}")
-        cq = u.get("callback_query")
-        if cq:
-            _tg_answer_callback(cq.get("id"))
-            data_cb = cq.get("data") or ""
-            cb_msg = cq.get("message") or {}
-            chat_id = cb_msg.get("chat", {}).get("id")
-            msg_id = cb_msg.get("message_id")
-            if data_cb.startswith("pub:"):
-                uid = data_cb.split(":", 1)[1] if ":" in data_cb else str(msg_id)
-                item = _pending_publish.pop(uid, None)
-                if not item:
-                    _tg_send_message(chat_id, "سیگنال منقضی شده؛ دوباره ارز را بفرستید.")
-                    continue
-                res = _tg_send_photo(CHANNEL_ID, item["path"], item["text"])
-                if res.get("ok"):
-                    _tg_send_message(chat_id, "✅ سیگنال در کانال ارسال شد.")
-                else:
-                    _tg_send_message(chat_id, "❌ ارسال به کانال ناموفق بود.")
-            elif data_cb.startswith("cancel:"):
-                uid = data_cb.split(":", 1)[1] if ":" in data_cb else None
-                if uid is not None:
-                    _pending_publish.pop(uid, None)
-                try:
-                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/deleteMessage",
-                                  data={"chat_id": chat_id, "message_id": msg_id}, timeout=10)
-                except Exception:
-                    pass
-
-
-def update_open_signals():
-    """بررسی سیگنال‌های باز و به‌روزرسانی وضعیت TP/SL"""
-    try:
-        open_syms = st.get_open_symbols()
-    except Exception:
-        return
-    for sym in open_syms:
-        try:
-            price = bapi.get_price(sym)
-            changed = st.update_status(sym, price)
-            for item in changed:
-                log(f"status change: {item['symbol']} → {item['status']} ({item['result']})")
-        except Exception as e:
-            log(f"update open {sym} error: {e}")
-
-
-def main():
-    global _last_report_ts
-    log("=== MYCR77 Signal Bot started ===")
-    _last_report_ts = time.time()
-    start_ts = time.time()
-    _drain_updates_at_start()
-
-    while True:
-        try:
-            if time.time() - start_ts >= RUN_DURATION_SECONDS:
-                log("run duration reached, exiting cleanly")
-                break
-
-            update_open_signals()
-            maybe_daily_report()
-            check_manual_commands()
-
-            symbols = get_symbols()
-            if not symbols:
-                log("no symbols, retry later")
-                for _ in range(max(1, SCAN_INTERVAL // 10)):
-                    time.sleep(10)
-                    check_manual_commands()
-                continue
-
-            for idx, sym in enumerate(symbols):
-                try:
-                    process_symbol(sym)
-                except Exception as e:
-                    log(f"process {sym} error: {e}")
-                time.sleep(0.05)
-                if idx % 10 == 0:
-                    check_manual_commands()
-
-            if time.time() - _last_report_ts >= REPORT_INTERVAL:
-                try:
-                    report.send_report(4)
-                    log("report sent")
-                except Exception as e:
-                    log(f"report error: {e}")
-                try:
-                    iran_text = market_report.build_iran_market_text()
-                    top20_text = market_report.build_top20_text()
-                    _tg_send_message(CHANNEL_ID, iran_text)
-                    _tg_send_message(CHANNEL_ID, top20_text)
-                    log("market report sent")
-                except Exception as e:
-                    log(f"market report error: {e}")
-                _last_report_ts = time.time()
-
-        except KeyboardInterrupt:
-            log("stopped by user")
-            break
-        except Exception as e:
-            log(f"main loop error: {e}\n{traceback.format_exc()}")
-
-        for _ in range(max(1, SCAN_INTERVAL // 10)):
-            time.sleep(10)
-            check_manual_commands()
-
 
 if __name__ == "__main__":
     main()
