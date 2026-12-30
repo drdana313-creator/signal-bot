@@ -24,6 +24,7 @@ from config import RUN_DURATION_SECONDS, DAILY_REPORT_HOUR_IR
 from config import GOLDEN_RSI_HIGH, GOLDEN_RSI_LOW
 from config import OPTIONAL_TREND_FILTER, SHOW_QUALITY_SCORE
 import binance_api as bapi
+import smc_strategy
 import signal_tracker as st
 import card_maker
 import report
@@ -149,36 +150,34 @@ def build_signal_text(sig, with_hashtags=False):
 
 
 def process_symbol(symbol):
-    info = bapi.analyze_symbol(symbol, RSI_TF, TRIGGER_TF)
-    if not info:
+    """تشخیص سیگنال با استراتژی SMC."""
+    try:
+        res = smc_strategy.analyze_smc(symbol)
+    except Exception:
+        return
+    if not res or not res.get("side"):
         return
 
-    price = info["price"]
-    changed = st.update_status(symbol, price)
-    for s in changed:
-        log(f"status change: {s['symbol']} → {s['status']} ({s['result']})")
-
-    rsi15 = info["rsi_15m"]
-    if rsi15 is None:
+    side = res["side"]
+    price = res["price"]
+    atr1 = res.get("atr") or 0
+    if atr1 <= 0:
         return
 
-    if not (rsi15 >= RSI_HIGH_THRESHOLD or rsi15 <= RSI_LOW_THRESHOLD):
+    try:
+        changed = st.update_status(symbol, price)
+        for item in changed:
+            log(f"status change: {item['symbol']} → {item['status']} ({item['result']})")
+    except Exception:
+        pass
+
+    rsi_val = res.get("rsi") or 50.0
+    if not st.can_emit(symbol, side, rsi_val, price):
         return
 
-    pick = pick_leverage(rsi15)
-    if not pick:
-        return
-    side, lev, risk = pick
+    pick = pick_leverage(rsi_val) or (side, 15, "بالا")
+    _, lev, risk = pick
 
-    if not trend_filter_ok(info, side):
-        return
-
-    if not st.can_emit(symbol, side, rsi15, price):
-        return
-
-    atr1 = info.get("atr_1m")
-    if atr1 is None or atr1 <= 0:
-        return
     if side == "LONG":
         sl = price - SL_ATR_MULT * atr1
         tp1 = price + TP1_ATR_MULT * atr1
@@ -190,6 +189,9 @@ def process_symbol(symbol):
         tp2 = price - TP2_ATR_MULT * atr1
         tp3 = price - TP3_ATR_MULT * atr1
 
+    golden = bool(rsi_val >= GOLDEN_RSI_HIGH or rsi_val <= GOLDEN_RSI_LOW)
+    score = 0
+
     sig = {
         "symbol": symbol,
         "side": side,
@@ -199,9 +201,10 @@ def process_symbol(symbol):
         "tp2": tp2,
         "tp3": tp3,
         "leverage": lev,
-        "rsi": rsi15,
+        "rsi": rsi_val,
         "risk": risk,
-        "golden": bool(rsi15 is not None and (rsi15 >= GOLDEN_RSI_HIGH or rsi15 <= GOLDEN_RSI_LOW)),
+        "golden": golden,
+        "score": score,
     }
 
     try:
@@ -212,117 +215,11 @@ def process_symbol(symbol):
 
     text = build_signal_text(sig, with_hashtags=False)
     st.add_signal(sig)
-
     ok = send_photo(card_path, text)
     if ok:
-        log(f"signal sent: {symbol} {side} x{lev} rsi={rsi15:.1f}")
+        log(f"signal sent: {symbol} {side} x{lev} rsi={rsi_val:.1f}")
     else:
         log(f"signal send FAILED: {symbol} {side}")
-
-
-def update_open_signals():
-    open_syms = st.get_open_symbols()
-    for sym in open_syms:
-        try:
-            p = bapi.get_price(sym)
-            changed = st.update_status(sym, p)
-            for item in changed:
-                log(f"status change: {item['symbol']} → {item['status']} ({item['result']})")
-        except Exception as e:
-            log(f"update open {sym} error: {e}")
-
-
-def get_symbols():
-    global _symbols_cache, _symbols_cache_ts
-    now = time.time()
-    if _symbols_cache and (now - _symbols_cache_ts < SYMBOLS_CACHE_TTL):
-        return _symbols_cache
-    try:
-        syms = bapi.get_top_usdt_symbols(limit=TOP_SYMBOLS_LIMIT)
-        for extra in EXTRA_SYMBOLS:
-            if extra not in syms:
-                syms.append(extra)
-        _symbols_cache = syms
-        _symbols_cache_ts = now
-        log(f"symbols refreshed: {len(syms)}")
-    except Exception as e:
-        log(f"get_symbols error: {e}")
-    return _symbols_cache
-
-
-def maybe_daily_report():
-    """ارسال گزارش 24 ساعته هر روز ساعت 12 ظهر به وقت ایران (UTC+3:30)."""
-    try:
-        now_utc = time.gmtime()
-        ir_hour = (now_utc.tm_hour + 3) % 24 + (1 if now_utc.tm_min >= 30 else 0)
-        # ساده‌سازی: اگر ساعت ایران برابر 12 شد و امروز هنوز ارسال نشده
-        today_key = time.strftime("%Y-%m-%d", now_utc)
-        if ir_hour == DAILY_REPORT_HOUR_IR and _daily_report_day != today_key:
-            report.send_report(24)
-            log("daily 24h report sent")
-            globals()["_daily_report_day"] = today_key
-    except Exception as e:
-        log(f"daily report error: {e}")
-
-
-def main():
-    global _last_report_ts
-    log("=== MYCR77 Signal Bot started ===")
-    _last_report_ts = time.time()
-    start_ts = time.time()
-
-    while True:
-        try:
-            if time.time() - start_ts >= RUN_DURATION_SECONDS:
-                log("run duration reached, exiting cleanly")
-                break
-
-            update_open_signals()
-            check_manual_commands()
-
-            symbols = get_symbols()
-            if not symbols:
-                log("no symbols, retry later")
-                for _ in range(max(1, SCAN_INTERVAL // 10)):
-                    time.sleep(10)
-                    check_manual_commands()
-                continue
-
-            for idx, sym in enumerate(symbols):
-                try:
-                    process_symbol(sym)
-                except Exception as e:
-                    log(f"process {sym} error: {e}")
-                time.sleep(0.05)
-                if idx % 10 == 0:
-                    check_manual_commands()
-
-            if time.time() - _last_report_ts >= REPORT_INTERVAL:
-                try:
-                    report.send_report(4)
-                    log("report sent")
-                except Exception as e:
-                    log(f"report error: {e}")
-                try:
-                    iran_text = market_report.build_iran_market_text()
-                    top20_text = market_report.build_top20_text()
-                    _tg_send_message(CHANNEL_ID, iran_text)
-                    _tg_send_message(CHANNEL_ID, top20_text)
-                    log("market report sent")
-                except Exception as e:
-                    log(f"market report error: {e}")
-                _last_report_ts = time.time()
-
-        except KeyboardInterrupt:
-            log("stopped by user")
-            break
-        except Exception as e:
-            log(f"main loop error: {e}\n{traceback.format_exc()}")
-
-        for _ in range(max(1, SCAN_INTERVAL // 10)):
-            time.sleep(10)
-            check_manual_commands()
-
 
 
 # ================== Manual Telegram Query & Approval ==================
