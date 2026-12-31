@@ -2,6 +2,5 @@ __pycache__/
 *.pyc
 output/
 bot.log
-signals.json
 .env
 .venv/
